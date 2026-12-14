@@ -141,8 +141,10 @@ footer a{color:#fff}
 {
 const COL={inv:'#3b82f6',transpose:'#06b6d4',acc:'#8b5cf6',pinv:'#ec4899',adaptive:'#f97316',robust:'#22c55e',taskspace:'#e8251a'};
 const JC=['#3b82f6','#f97316','#eab308'];
+const NOTE={transpose:'As in <code style="display:inline;padding:1px 4px">CLIK_transpose.slx</code>, this scheme regulates the end-effector to the fixed point P12 (white wireframe sphere) over 5 s: it does not track the N trajectory. The arm starts 0.48 m away and converges in about 2 s; the timeline is shortened to 5 s.',
+ pinv:'Only x, y are tracked (z relaxed). The null-space term maximises G = √det(J<sub>xy</sub>J<sub>xy</sub>ᵀ), whose optimum for a given radial distance is an almost extended elbow (q₃ ≈ 0.1–0.2 rad): the straight forearm is the expected result of this index, not a display error.'};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let D=null, active='adaptive', ghosts=new Set(['taskspace']), t=0, playing=false, speed=1, showTrail=true;
+let D=null, Tend=20, active='adaptive', ghosts=new Set(['taskspace']), t=0, playing=false, speed=1, showTrail=true;
 
 // ---------- 3D ----------
 const canvas=document.getElementById('view');
@@ -218,13 +220,13 @@ function plot(cv,series,opt){
   if(!series.length){x.fillStyle=css('--mut');x.fillText(opt.empty||'',L,h/2);return;}
   let lo=Infinity,hi=-Infinity; for(const s of series) for(const v of s.y){if(!isFinite(v))continue; const u=opt.log?Math.log10(Math.max(v,1e-9)):v; if(u<lo)lo=u; if(u>hi)hi=u;}
   if(opt.log){lo=Math.max(Math.floor(lo),-9);hi=Math.ceil(hi);} else {const pad=(hi-lo)*0.06||1;lo-=pad;hi+=pad;}
-  const X=tt=>L+tt/20*pw, Y=v=>T+ph-((opt.log?Math.log10(Math.max(v,1e-9)):v)-lo)/(hi-lo)*ph;
+  const X=tt=>L+tt/Tend*pw, Y=v=>T+ph-((opt.log?Math.log10(Math.max(v,1e-9)):v)-lo)/(hi-lo)*ph;
   x.strokeStyle=css('--line');x.fillStyle=css('--mut');x.lineWidth=1;
   const ticks=opt.log?Array.from({length:hi-lo+1},(_,i)=>lo+i).filter((v,i,a)=>a.length<7||i%2===0):Array.from({length:5},(_,i)=>lo+(hi-lo)*i/4);
   for(const v of ticks){const yy=opt.log?T+ph-(v-lo)/(hi-lo)*ph:Y(v);x.beginPath();x.moveTo(L,yy);x.lineTo(L+pw,yy);x.stroke();x.fillText(opt.log?'1e'+v:(Math.abs(v)>=100?v.toFixed(0):v.toFixed(1)),2,yy+4);}
-  for(let s=0;s<=20;s+=5){x.fillText(s+' s',Math.min(X(s)-8,w-30),h-6);}
+  const st=Tend<=5?1:5;for(let s=0;s<=Tend+1e-9;s+=st){x.fillText(s+' s',Math.min(X(s)-8,w-30),h-6);}
   for(const s of series){x.strokeStyle=s.c;x.globalAlpha=s.a??1;x.lineWidth=s.lw||1.5;x.beginPath();
-    s.y.forEach((v,i)=>{const xx=X(i*D.dt),yy=Y(v);i?x.lineTo(xx,yy):x.moveTo(xx,yy);});x.stroke();x.globalAlpha=1;}
+    s.y.forEach((v,i)=>{if(i*D.dt>Tend+1e-9)return;const xx=X(i*D.dt),yy=Y(v);i?x.lineTo(xx,yy):x.moveTo(xx,yy);});x.stroke();x.globalAlpha=1;}
   // cursor
   x.strokeStyle=css('--ink');x.lineWidth=1;x.setLineDash([3,3]);x.beginPath();x.moveTo(X(t),T);x.lineTo(X(t),T+ph);x.stroke();x.setLineDash([]);
   if(opt.keys){let xx=L+6;opt.keys.forEach((k,i)=>{x.fillStyle=k[1];x.fillRect(xx,T+4,10,3);x.fillStyle=css('--ink');x.fillText(k[0],xx+13,T+9);xx+=x.measureText(k[0]).width+28;});}
@@ -257,16 +259,16 @@ function buildUI(){
   const rows=Object.entries(D.ctrl).map(([k,c])=>{const m=c.m;return `<tr><td><span style="color:${COL[k]}">●</span> ${esc(c.label)}</td><td>${fmt(m.e0)}</td><td>${fmt(m.ts_1cm)}</td><td>${fmt(m.ts_1mm)}</td><td>${fmt(m.e_rms_ss)}</td><td>${fmt(m.e_final)}</td><td>${fmt(m.qd_peak)}</td><td>${m.sat_pct!=null?m.sat_pct.toFixed(1):'—'}</td><td>${m.effort!=null?(m.effort/1e3).toFixed(1):'—'}</td></tr>`;}).join('');
   mtab.innerHTML=`<thead><tr><th>Scheme</th><th>‖e(0)‖ [m]</th><th>t<sub>s</sub> 1 cm [s]</th><th>t<sub>s</sub> 1 mm [s]</th><th>RMS ‖e‖ [m]</th><th>final ‖e‖ [m]</th><th>max |q̇| [rad/s]</th><th>sat. [%]</th><th>∫‖τ‖² [10³]</th></tr></thead><tbody>${rows}</tbody>`;
 }
-function setActive(k){active=k;ghosts.delete(k);ctrlList.querySelectorAll('.ctrl').forEach(el=>el.classList.toggle('active',el.dataset.k===k));
+function setActive(k){active=k;Tend=k==='transpose'?5:20;t=0;ghosts.delete(k);ctrlList.querySelectorAll('.ctrl').forEach(el=>el.classList.toggle('active',el.dataset.k===k));
   ctrlList.querySelectorAll('input[data-g]').forEach(cb=>cb.checked=ghosts.has(cb.dataset.g));
   const c=D.ctrl[k],m=c.m;
-  lawBox.innerHTML=`<b>${esc(c.label)}</b><code>${esc(c.law)}</code>`;
+  lawBox.innerHTML=`<b>${esc(c.label)}</b><code>${esc(c.law)}</code>`+(NOTE[k]?`<p style="margin:8px 0 0">${NOTE[k]}</p>`:'');
   kpis.innerHTML=[[fmt(m.ts_1cm,' s'),'settling to 1 cm'],[fmt(m.e_rms_ss,' m'),'RMS ‖e‖, t ≥ 2 s'],[c.tau?m.sat_pct.toFixed(1)+' %':fmt(m.qd_peak),c.tau?'torque saturated':'max |q̇| rad/s']].map(([v,l])=>`<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join('');
   hudName.textContent=c.label; hudLaw.textContent=c.kind==='kin'?'kinematic inversion':'dynamic control';
   syncRobots(); drawCharts(); update(true);}
 
 function update(full){ if(!D) return;
-  scrub.value=Math.round(t/20*1000); tlabel.textContent='t = '+t.toFixed(2)+' s';
+  scrub.value=Math.round(t/Tend*1000); tlabel.textContent='t = '+t.toFixed(2)+' s';
   for(const k in robots){const R=robots[k]; if(!R) continue; const c=D.ctrl[k]; pose(R,c.q[idx(c,t)]);}
   const c=D.ctrl[active],i=idx(c,t);
   const ydi=active==='transpose'?D.P12:D.yd[Math.min(Math.floor(t/D.dt),D.yd.length-1)];
@@ -281,12 +283,12 @@ function resize(){const r=canvas.parentElement.getBoundingClientRect();renderer.
 new ResizeObserver(()=>{resize();if(D)drawCharts();}).observe(canvas.parentElement);
 let last=performance.now(), chartClock=0;
 function loop(now){const dtw=Math.min((now-last)/1000,0.1);last=now;
-  if(playing&&D){t+=dtw*speed; if(t>=20){t=20;playing=false;play.textContent='▶ Play';} chartClock+=dtw;
+  if(playing&&D){t+=dtw*speed; if(t>=Tend){t=Tend;playing=false;play.textContent='▶ Play';} chartClock+=dtw;
     if(chartClock>0.08){chartClock=0;update();} else {for(const k in robots){const R=robots[k];if(R){const c=D.ctrl[k];pose(R,c.q[idx(c,t)]);}}}}
   controls.update(); renderer.render(scene,camera); requestAnimationFrame(loop);}
-play.onclick=()=>{if(t>=20)t=0;playing=!playing;play.textContent=playing?'❚❚ Pause':'▶ Play';};
+play.onclick=()=>{if(t>=Tend)t=0;playing=!playing;play.textContent=playing?'❚❚ Pause':'▶ Play';};
 restart.onclick=()=>{t=0;update();};
-scrub.oninput=()=>{t=scrub.value/1000*20;update();};
+scrub.oninput=()=>{t=scrub.value/1000*Tend;update();};
 speed.onchange=()=>{speed=+speed.value;};
 trail.onclick=()=>{showTrail=!showTrail;trail.classList.toggle('on',showTrail);update();};
 cam.onclick=resetCam;
