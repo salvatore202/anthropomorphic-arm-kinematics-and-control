@@ -1,5 +1,6 @@
-import numpy as np, json
-d = np.load("data/sim.npz"); t = d["t"]; Yd = d["Yd"]
+import numpy as np, json, sys
+DD = sys.argv[1] if len(sys.argv) > 1 else "data"
+d = np.load(DD + "/sim.npz"); t = d["t"]; Yd = d["Yd"]
 def yd_at(n): k = np.minimum(np.arange(n), len(Yd)-1); return Yd[k]
 
 def settle(en, tv, thr):
@@ -9,20 +10,15 @@ def settle(en, tv, thr):
     return float(tv[i]) if i < len(tv) else float("nan")
 
 M = {}
-for n in ["inv", "transpose", "acc", "pinv", "adaptive", "robust", "taskspace"]:
+for n in ["inv", "transpose", "acc", "pinv", "adaptive", "robust", "taskspace", "taskspace_noI"]:
     q = d[n+"__q"]; tv = t[:len(q)]; ye = d[n+"__ye"]
-    if n == "transpose": ec = (np.array([0.20, 0.24, 0.30]) - ye)
-    elif n == "pinv": ec = (yd_at(len(q)) - ye)[:, :2]
+    if n == "pinv": ec = (yd_at(len(q)) - ye)[:, :2]
     else: ec = yd_at(len(q)) - ye
     en = np.linalg.norm(ec, axis=1); m = tv >= 2.0
-    r = dict(e0=float(en[0]), e_peak=float(en.max()),
+    r = dict(e0=float(en[0]), e_peak=float(en.max()), t_peak=float(tv[en.argmax()]), e_max_all=float(en.max()), e_rms_all=float(np.sqrt((en**2).mean())),
              ts_1mm=settle(en, tv, 1e-3), ts_1cm=settle(en, tv, 1e-2),
              e_max_ss=float(en[m].max()), e_rms_ss=float(np.sqrt((en[m]**2).mean())), e_final=float(en[-1]),
              qd_peak=float(np.abs(d[n+"__qd"]).max()))
-    if n == "transpose":
-        # overshoot in the regulation sense: component-wise sign change of e relative to e0
-        e0 = ec[0]; os_ = max(0.0, float(-(ec @ e0 / np.linalg.norm(e0)).min()))
-        r["overshoot_m"] = os_
     if n+"__tau" in d.files:
         tau = d[n+"__tau"]
         r.update(tau_peak=[float(v) for v in np.abs(tau).max(0)], sat_pct=float(100*(np.abs(tau) >= 199.999).any(1).mean()),
@@ -36,5 +32,5 @@ for n in ["inv", "transpose", "acc", "pinv", "adaptive", "robust", "taskspace"]:
     if n == "adaptive":
         r["pi_final"] = [float(v) for v in d["adaptive__pi"][-1]]
     M[n] = r
-json.dump(M, open("data/metrics.json", "w"), indent=1)
+json.dump(M, open(DD + "/metrics.json", "w"), indent=1)
 for k, v in M.items(): print(k, json.dumps(v))

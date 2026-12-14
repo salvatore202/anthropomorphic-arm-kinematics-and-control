@@ -29,7 +29,7 @@ header .tag b{color:#fff;font-weight:600}
 <header>
   <div>
     <h1>Anthropomorphic arm · control lab</h1>
-    <p>3-DOF arm (a₂ = a₃ = 0.5 m) replaying the Simulink models of the Foundations of Robotics project: four CLIK schemes and three dynamic controllers on the same “N” trajectory, T<sub>s</sub> = 1 ms, forward Euler.</p>
+    <p>3-DOF arm (a₂ = a₃ = 0.5 m, 5 kg payload) replaying the Simulink models of the Foundations of Robotics project: four CLIK schemes and three dynamic controllers on the same “N” trajectory, T<sub>s</sub> = 1 ms, forward Euler.</p>
   </div>
   <div class="tag"><b>Salvatore Raiola</b> · Università di Napoli Federico II · A.Y. 2025–2026</div>
 </header>
@@ -131,20 +131,24 @@ footer a{color:#fff}
 <section id="cmp">
   <h2>Performance at a glance</h2>
   <div class="card scroll"><table id="mtab"></table></div>
-  <p class="note">Settling time t<sub>s</sub>: instant after which ‖e‖ stays below the threshold. Steady-state statistics on t ∈ [2, 20] s. Dynamic controllers: Cartesian error w.r.t. the original reference y<sub>d</sub>(t); torques saturated at ±200 N m. Jᵀ runs as regulation to P12 for 5 s, J† tracks only x, y (z relaxed).</p>
+  <p class="note">All runs start on the path (q₀ from the inverse kinematics of P1) and last 20 s. Dynamic controllers: robot with a 5 kg end-effector payload, controllers built on the model without payload; Cartesian error w.r.t. the reference y<sub>d</sub>(t). J† tracks only x, y (z relaxed). No torque reaches the ±200 N m limit.</p>
 </section>
-<footer>Data regenerated from the project’s MATLAB/Simulink models (same equations, gains, q₀ = [1, 1, −1] rad). Rendering: three.js · charts drawn on canvas.</footer>
+<footer>Data regenerated from the project’s MATLAB/Simulink models (same equations and gains, q₀ = [−2.3562, 0.7330, −2.0544] rad, payload 5 kg). Rendering: three.js · charts drawn on canvas.</footer>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 <script>
 {
-const COL={inv:'#3b82f6',transpose:'#06b6d4',acc:'#8b5cf6',pinv:'#ec4899',adaptive:'#f97316',robust:'#22c55e',taskspace:'#e8251a'};
+const COL={inv:'#3b82f6',transpose:'#06b6d4',acc:'#8b5cf6',pinv:'#ec4899',adaptive:'#f97316',robust:'#22c55e',taskspace:'#e8251a',taskspace_noI:'#a3a3a3'};
 const JC=['#3b82f6','#f97316','#eab308'];
-const NOTE={transpose:'As in <code style="display:inline;padding:1px 4px">CLIK_transpose.slx</code>, this scheme regulates the end-effector to the fixed point P12 (white wireframe sphere) over 5 s: it does not track the N trajectory. The arm starts 0.48 m away and converges in about 2 s; the timeline is shortened to 5 s.',
- pinv:'Only x, y are tracked (z relaxed). The null-space term maximises G = √det(J<sub>xy</sub>J<sub>xy</sub>ᵀ), whose optimum for a given radial distance is an almost extended elbow (q₃ ≈ 0.1–0.2 rad): the straight forearm is the expected result of this index, not a display error.'};
+const NOTE={transpose:'Jacobian transpose along the trajectory (K<sub>t</sub> = 100): no feed-forward term, so the error grows with the path speed (max 2 cm at t ≈ 10.4 s) and vanishes when the motion stops.',
+ pinv:'Only x, y are tracked (z relaxed). The null-space term maximises G = √det(J<sub>xy</sub>J<sub>xy</sub>ᵀ): in the first 0.5 s the elbow straightens (q₃ → −0.18 rad), then the arm tracks x, y with a free z. The straight forearm is the optimum of this index, not a display error.',
+ adaptive:'Plant with 5 kg payload; the controller starts from the model without payload and learns it online (gravity parameters converge to the true values).',
+ robust:'Fixed nominal model without payload; the robust term bounds the effect of the 5 kg load, leaving a residual of about 5 mm.',
+ taskspace:'Controller model without payload: the integral action removes the steady-state error caused by the uncompensated 5 kg load. Tick the K<sub>I</sub> = 0 run as ghost to compare.',
+ taskspace_noI:'Same task-space controller with K<sub>I</sub> = 0: the uncompensated 5 kg load leaves a constant 6.1 cm error, mostly along z.'};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let D=null, Tend=20, active='adaptive', ghosts=new Set(['taskspace']), t=0, playing=false, speed=1, showTrail=true;
+let D=null, Tend=20, active='taskspace', ghosts=new Set(['taskspace_noI']), t=0, playing=false, speed=1, showTrail=true;
 
 // ---------- 3D ----------
 const canvas=document.getElementById('view');
@@ -256,14 +260,14 @@ function buildUI(){
     el.addEventListener('click',ev=>{if(ev.target.closest('label'))return;setActive(el.dataset.k);});
     el.addEventListener('keydown',ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();setActive(el.dataset.k);}});});
   ctrlList.querySelectorAll('input[data-g]').forEach(cb=>{cb.checked=ghosts.has(cb.dataset.g);cb.addEventListener('change',()=>{cb.checked?ghosts.add(cb.dataset.g):ghosts.delete(cb.dataset.g);syncRobots();drawCharts();});});
-  const rows=Object.entries(D.ctrl).map(([k,c])=>{const m=c.m;return `<tr><td><span style="color:${COL[k]}">●</span> ${esc(c.label)}</td><td>${fmt(m.e0)}</td><td>${fmt(m.ts_1cm)}</td><td>${fmt(m.ts_1mm)}</td><td>${fmt(m.e_rms_ss)}</td><td>${fmt(m.e_final)}</td><td>${fmt(m.qd_peak)}</td><td>${m.sat_pct!=null?m.sat_pct.toFixed(1):'—'}</td><td>${m.effort!=null?(m.effort/1e3).toFixed(1):'—'}</td></tr>`;}).join('');
-  mtab.innerHTML=`<thead><tr><th>Scheme</th><th>‖e(0)‖ [m]</th><th>t<sub>s</sub> 1 cm [s]</th><th>t<sub>s</sub> 1 mm [s]</th><th>RMS ‖e‖ [m]</th><th>final ‖e‖ [m]</th><th>max |q̇| [rad/s]</th><th>sat. [%]</th><th>∫‖τ‖² [10³]</th></tr></thead><tbody>${rows}</tbody>`;
+  const rows=Object.entries(D.ctrl).map(([k,c])=>{const m=c.m;return `<tr><td><span style="color:${COL[k]}">●</span> ${esc(c.label)}</td><td>${fmt(m.e_max_all)}</td><td>${fmt(m.e_rms_all)}</td><td>${fmt(m.e_final)}</td><td>${fmt(m.qd_peak)}</td><td>${m.tau_peak?Math.max(...m.tau_peak).toFixed(1):'—'}</td><td>${m.effort!=null?(m.effort/1e3).toFixed(1):'—'}</td></tr>`;}).join('');
+  mtab.innerHTML=`<thead><tr><th>Scheme</th><th>max ‖e‖ [m]</th><th>RMS ‖e‖ [m]</th><th>final ‖e‖ [m]</th><th>max |q̇| [rad/s]</th><th>max |τ| [N m]</th><th>∫‖τ‖² [10³]</th></tr></thead><tbody>${rows}</tbody>`;
 }
-function setActive(k){active=k;Tend=k==='transpose'?5:20;t=0;ghosts.delete(k);ctrlList.querySelectorAll('.ctrl').forEach(el=>el.classList.toggle('active',el.dataset.k===k));
+function setActive(k){active=k;Tend=20;t=0;ghosts.delete(k);ctrlList.querySelectorAll('.ctrl').forEach(el=>el.classList.toggle('active',el.dataset.k===k));
   ctrlList.querySelectorAll('input[data-g]').forEach(cb=>cb.checked=ghosts.has(cb.dataset.g));
   const c=D.ctrl[k],m=c.m;
   lawBox.innerHTML=`<b>${esc(c.label)}</b><code>${esc(c.law)}</code>`+(NOTE[k]?`<p style="margin:8px 0 0">${NOTE[k]}</p>`:'');
-  kpis.innerHTML=[[fmt(m.ts_1cm,' s'),'settling to 1 cm'],[fmt(m.e_rms_ss,' m'),'RMS ‖e‖, t ≥ 2 s'],[c.tau?m.sat_pct.toFixed(1)+' %':fmt(m.qd_peak),c.tau?'torque saturated':'max |q̇| rad/s']].map(([v,l])=>`<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join('');
+  kpis.innerHTML=[[fmt(m.e_max_all,' m'),'max ‖e‖'],[fmt(m.e_rms_all,' m'),'RMS ‖e‖'],[fmt(m.e_final,' m'),'final ‖e‖']].map(([v,l])=>`<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join('');
   hudName.textContent=c.label; hudLaw.textContent=c.kind==='kin'?'kinematic inversion':'dynamic control';
   syncRobots(); drawCharts(); update(true);}
 
@@ -271,7 +275,7 @@ function update(full){ if(!D) return;
   scrub.value=Math.round(t/Tend*1000); tlabel.textContent='t = '+t.toFixed(2)+' s';
   for(const k in robots){const R=robots[k]; if(!R) continue; const c=D.ctrl[k]; pose(R,c.q[idx(c,t)]);}
   const c=D.ctrl[active],i=idx(c,t);
-  const ydi=active==='transpose'?D.P12:D.yd[Math.min(Math.floor(t/D.dt),D.yd.length-1)];
+  const ydi=D.yd[Math.min(Math.floor(t/D.dt),D.yd.length-1)];
   refDot.position.copy(P(ydi));
   const e=c.e[i]; hudErr.textContent='‖e‖ = '+fmt(Math.hypot(e[0],e[1],e[2]),' m');
   const arr=trailGeo.attributes.position.array; let n=0;

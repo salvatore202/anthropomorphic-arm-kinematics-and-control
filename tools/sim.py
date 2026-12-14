@@ -12,7 +12,7 @@ os.makedirs(OUT, exist_ok=True)
 
 # ---------------- robot_params.m ----------------
 a2 = 0.5; a3 = 0.5
-q0 = np.array([1.0, 1.0, -1.0])           # main_1.mlx
+q0 = np.array([-2.3562, 0.7330, -2.0544])  # main_1.mlx: inverse kinematics of P1
 T = 18.0; dt = 1e-3                        # main_1.mlx
 TSIM = 20.0                                # StopTime of every model (transpose: 5 s)
 
@@ -183,35 +183,47 @@ def Jdls(q, k=0.05):
     Jq = J(q); return Jq.T @ np.linalg.inv(Jq @ Jq.T + k*k*np.eye(3))
 
 # ---------------- dynamics (dirDyn / M / n blocks) ----------------
-def Bm(q):
+# Lagrangian model, linear in p (10x1): p = p0 + mp*dp  (dirDyn: mp = 5 kg, M/n/adaptive/robust nominal: mp = 0)
+P0 = np.array([245/48, 397/480, 97/480, 5/8, 733/120, 103/240, 1063/240, 2943/80, 981/80, 1.0])
+DP = np.array([1/4, 1/8, 1/8, 1/4, 1/2, 1/4, 1/4, 981/200, 981/200, 0.0])
+PTRUE = P0 + 5*DP; PNOM = P0.copy()
+
+def Bm(q, p=PTRUE):
     q2, q3 = q[1], q[2]; c = np.cos
-    return np.array([[c(2*q2+q3)/4 + 157*c(2*q2)/480 + c(2*q2+2*q3)/8 + c(q3)/4 + 157/32, 0, 0],
-                     [0, c(q3)/2 + 80381/15000, c(q3)/4 + 113/1200],
-                     [0, c(q3)/4 + 113/1200, 1123/240]])
+    b11 = p[0] + p[1]*c(2*q2) + p[2]*c(2*q2+2*q3) + p[3]*(c(q3) + c(2*q2+q3))
+    b23 = p[5] + p[3]*c(q3)
+    return np.array([[b11, 0, 0], [0, p[4] + 2*p[3]*c(q3), b23], [0, b23, p[6]]])
 
-def Cm(q, dq):
+def Cm(q, dq, p=PTRUE):
     q2, q3 = q[1], q[2]; d1, d2, d3 = dq; s = np.sin
-    A = s(2*q2+q3)/4 + 157*s(2*q2)/480 + s(2*q2+2*q3)/8
-    Bq = s(2*q2+q3)/8 + s(2*q2+2*q3)/8 + s(q3)/8
+    A = p[1]*s(2*q2) + p[2]*s(2*q2+2*q3) + p[3]*s(2*q2+q3)
+    Bq = (2*p[2]*s(2*q2+2*q3) + p[3]*(s(q3) + s(2*q2+q3)))/2
     return np.array([[-d2*A - d3*Bq, -d1*A, -d1*Bq],
-                     [d1*A, -(d3*s(q3))/4, -(s(q3)*(d2+d3))/4],
-                     [d1*Bq, (d2*s(q3))/4, 0]])
+                     [d1*A, -d3*p[3]*s(q3), -(d2+d3)*p[3]*s(q3)],
+                     [d1*Bq, d2*p[3]*s(q3), 0]])
 
-def gv(q):
-    return np.array([0, 981*np.cos(q[1]+q[2])/200 + 6867*np.cos(q[1])/400, 981*np.cos(q[1]+q[2])/200])
+def gv(q, p=PTRUE):
+    return np.array([0, p[7]*np.cos(q[1]) + p[8]*np.cos(q[1]+q[2]), p[8]*np.cos(q[1]+q[2])])
 
-Fv = np.eye(3)
-def nvec(q, dq): return Cm(q, dq) @ dq + Fv @ dq + gv(q)
+def nvec(q, dq, p=PTRUE): return Cm(q, dq, p) @ dq + p[9]*dq + gv(q, p)
 def dirdyn(tau, q, dq): return np.linalg.solve(Bm(q), tau - nvec(q, dq))
 
-def regressor(q, dq, dqr, ddqr, norm_pow):
-    q2, q3 = q[1], q[2]; d1, d2, d3 = dq; r1, r2, r3 = dqr; a1_, a2_, a3_ = ddqr
-    c2, c3, s3, c23 = np.cos(q2), np.cos(q3), np.sin(q3), np.cos(q2+q3)
-    Y = np.array([
-        [a1_, a1_, 2*c3*a1_ - 2*s3*d2*r1 - 2*s3*d3*r1, 0, 0],
-        [a2_, a2_+a3_, c3*(2*a2_+a3_) - s3*d3*r2 - s3*(d2+d3)*r3, c2, c23],
-        [0, a2_+a3_, c3*a2_ - s3*d2*r2, 0, c23]])
-    return Y/(1 + np.linalg.norm(Y, 'fro')**norm_pow)
+def regressor(q, dq, dqr, ddqr):
+    q2, q3 = q[1], q[2]; d1, d2, d3 = dq; r1, r2, r3 = dqr; a1, a2_, a3_ = ddqr
+    c, s = np.cos, np.sin; Y = np.zeros((3, 10))
+    Y[0, 0] = a1
+    Y[0, 1] = a1*c(2*q2) - d1*r2*s(2*q2) - d2*r1*s(2*q2)
+    Y[0, 2] = a1*c(2*q2+2*q3) - d1*r2*s(2*q2+2*q3) - d1*r3*s(2*q2+2*q3) - r1*(d2+d3)*s(2*q2+2*q3)
+    Y[0, 3] = (a1*(c(q3) + c(2*q2+q3)) - d1*r2*s(2*q2+q3) - d1*r3*(s(q3) + s(2*q2+q3))/2
+               - r1*(2*d2*s(2*q2+q3) + d3*(s(q3) + s(2*q2+q3)))/2)
+    Y[0, 9] = r1
+    Y[1, 1] = d1*r1*s(2*q2); Y[1, 2] = d1*r1*s(2*q2+2*q3)
+    Y[1, 3] = 2*a2_*c(q3) + a3_*c(q3) + d1*r1*s(2*q2+q3) - d3*r2*s(q3) - r3*(d2+d3)*s(q3)
+    Y[1, 4] = a2_; Y[1, 5] = a3_; Y[1, 7] = c(q2); Y[1, 8] = c(q2+q3); Y[1, 9] = r2
+    Y[2, 2] = d1*r1*s(2*q2+2*q3)
+    Y[2, 3] = a2_*c(q3) + d1*r1*(s(q3) + s(2*q2+q3))/2 + d2*r2*s(q3)
+    Y[2, 5] = a2_; Y[2, 6] = a3_; Y[2, 8] = c(q2+q3); Y[2, 9] = r3
+    return Y
 
 N = int(round(TSIM/dt)) + 1
 tt = np.arange(N)*dt
@@ -229,9 +241,9 @@ def clik_inv():
 
 # ---------------- 2) CLIK Jacobian transpose (regulation to P12, 5 s) ----------------
 def clik_T():
-    Kt = 20*np.eye(3); q = q0.copy(); n = int(5/dt)+1; L = dict(q=[], qd=[], e=[], ye=[])
-    for k in range(n):
-        ye = fk(q); e = P[12] - ye; qd = J(q).T @ (Kt @ e)
+    Kt = 100*np.eye(3); q = q0.copy(); L = dict(q=[], qd=[], e=[], ye=[])
+    for k in range(N):
+        yd, _, _ = ref(k); ye = fk(q); e = yd - ye; qd = J(q).T @ (Kt @ e)
         L['q'].append(q.copy()); L['qd'].append(qd); L['e'].append(e); L['ye'].append(ye)
         q = q + dt*qd
     return {k: np.array(v) for k, v in L.items()}
@@ -288,13 +300,13 @@ def clik2_ref(dls):
     return clik_acc(inv=(lambda q: Jdls(q)) if dls else (lambda q: np.linalg.inv(J(q))))
 
 def adaptive():
-    R = clik2_ref(False); Lam = 10*np.eye(3); Kd = 15*np.eye(3); Kpi = 200*np.eye(5)
-    pi = np.array([0, 0, 0, 18, 5.0]); q = q0.copy(); dq = np.zeros(3)
+    R = clik2_ref(False); Lam = 10*np.eye(3); Kd = 15*np.eye(3); Kpi = 200*np.eye(10)
+    pi = PNOM.copy(); q = q0.copy(); dq = np.zeros(3)
     L = dict(q=[], qd=[], tau=[], e=[], ed=[], pi=[], ye=[])
     for k in range(N):
         qdes, dqdes, ddqdes = R['q'][k], R['qd'][k], R['qdd'][k]
         dqr = dqdes + Lam @ (qdes - q); ddqr = ddqdes + Lam @ (dqdes - dq); sig = dqr - dq
-        Y = regressor(q, dq, dqr, ddqr, 1)
+        Y = regressor(q, dq, dqr, ddqr)
         tau = np.clip(Y @ pi + Kd @ sig, -200, 200)
         for kk, v in zip(L, (q.copy(), dq.copy(), tau, qdes - q, dqdes - dq, pi.copy(), fk(q))): L[kk].append(v)
         pi = pi + dt*(Kpi @ Y.T @ sig)
@@ -302,35 +314,35 @@ def adaptive():
     out = {k: np.array(v) for k, v in L.items()}; out['qdes'] = R['q']; return out
 
 def robust():
-    R = clik2_ref(True); Lam = 10*np.eye(3); Kd = 20*np.eye(3); rho, eps = 2.0, 0.1
-    pi_hat = np.zeros(5); q = q0.copy(); dq = np.zeros(3)
+    R = clik2_ref(True); Lam = 10*np.eye(3); Kd = 20*np.eye(3); rho, eps = 42.0, 0.1
+    pi_hat = PNOM.copy(); q = q0.copy(); dq = np.zeros(3)
     L = dict(q=[], qd=[], tau=[], e=[], ed=[], u=[], ye=[])
     for k in range(N):
         qdes, dqdes, ddqdes = R['q'][k], R['qd'][k], R['qdd'][k]
         dqr = dqdes + Lam @ (qdes - q); ddqr = ddqdes + Lam @ (dqdes - dq); sig = dqr - dq
-        Y = regressor(q, dq, dqr, ddqr, 2); z = Y.T @ sig; nz = np.linalg.norm(z)
+        Y = regressor(q, dq, dqr, ddqr); z = Y.T @ sig; nz = np.linalg.norm(z)
         u = (rho/nz)*z if nz > eps else (rho/eps)*z
         tau = np.clip(Y @ (pi_hat + u) + Kd @ sig, -200, 200)
         for kk, v in zip(L, (q.copy(), dq.copy(), tau, qdes - q, dqdes - dq, u, fk(q))): L[kk].append(v)
         ddq = dirdyn(tau, q, dq); q, dq = q + dt*dq, dq + dt*ddq
     out = {k: np.array(v) for k, v in L.items()}; out['qdes'] = R['q']; return out
 
-def taskspace():
-    Kd, Kp, Ki = 8*np.eye(3), 25*np.eye(3), 10*np.eye(3)
+def taskspace(ki=60.0):
+    Kd, Kp, Ki = 12*np.eye(3), 50*np.eye(3), ki*np.eye(3)
     q = q0.copy(); dq = np.zeros(3); I = np.zeros(3)
     L = dict(q=[], qd=[], tau=[], e=[], ed=[], ye=[])
     for k in range(N):
         yd, vd, ad = ref(k); ye = fk(q); e = yd - ye; ed = vd - J(q) @ dq
         y = Jdls(q) @ (ad + Kd @ ed + Kp @ e + I - Jdot(q, dq) @ dq)
-        tau = np.clip(Bm(q) @ y + nvec(q, dq), -200, 200)
+        tau = np.clip(Bm(q, PNOM) @ y + nvec(q, dq, PNOM), -200, 200)
         for kk, v in zip(L, (q.copy(), dq.copy(), tau, e, ed, ye)): L[kk].append(v)
         I = I + dt*(Ki @ e)
         ddq = dirdyn(tau, q, dq); q, dq = q + dt*dq, dq + dt*ddq
     return {k: np.array(v) for k, v in L.items()}
 
 res = {}
-for name, fn in [("inv", clik_inv), ("transpose", clik_T), ("transpose_track", clik_T_track), ("acc", clik_acc),
-                 ("pinv", clik_pinv), ("adaptive", adaptive), ("robust", robust), ("taskspace", taskspace)]:
+for name, fn in [("inv", clik_inv), ("transpose", clik_T), ("acc", clik_acc),
+                 ("pinv", clik_pinv), ("adaptive", adaptive), ("robust", robust), ("taskspace", taskspace), ("taskspace_noI", lambda: taskspace(0.0))]:
     res[name] = fn(); print(name, "done", flush=True)
 
 np.savez_compressed(os.path.join(OUT, "sim.npz"),

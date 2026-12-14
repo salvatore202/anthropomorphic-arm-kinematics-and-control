@@ -30,17 +30,17 @@ The project develops the full chain **model → plan → invert → control** fo
 | Kinematics | DH model, symbolic DK and Jacobian, workspace & singularities | `0 - Workspace_Setup` |
 | Manipulability | Velocity / force ellipsoids on 12 configurations (SVD) | `1 - Velocity_and_Force_mainpulability` |
 | Planning | 12-waypoint $C^2$ path: line + "N"-shaped spline with virtual knots + 3D arc, quintic / trapezoidal timing | `2 - Trajectory_Planning` |
-| CLIK | Jacobian inverse, Jacobian transpose, 2nd-order (acceleration) CLIK | `3 - CLIK` |
+| CLIK | Jacobian inverse and Jacobian transpose along the trajectory, 2nd-order (acceleration) CLIK | `3 - CLIK` |
 | Redundancy | $z$ relaxed, pseudo-inverse CLIK with null-space dexterity maximisation | `4 - CLIK_Pseudoinverse` |
-| Dynamic control | Adaptive (Slotine–Li), robust (boundary layer), task-space inverse dynamics + integral action | `5 - Dynamic_and_Control` |
+| Dynamic control | 5 kg end-effector payload; adaptive (Slotine–Li), robust (boundary layer), task-space inverse dynamics + integral action against the uncompensated load | `5 - Dynamic_and_Control` |
 
 ### Robot data
 
 | $a_2=a_3$ | $r$ | $m_i$ | $I_m$ | $B_m$ | $n_r$ | payload | $\mathbf q_0$ |
 |:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| 0.5 m | 0.1 m | 5 kg | 4·10⁻⁴ kg m² | 10⁻⁴ N m s/rad | 100 | 1 kg | [1, 1, −1] rad |
+| 0.5 m | 0.1 m | 5 kg | 4·10⁻⁴ kg m² | 10⁻⁴ N m s/rad | 100 | 5 kg | [−2.3562, 0.7330, −2.0544] rad (IK of P₁) |
 
-All Simulink models run with the fixed-step **`ode1` (forward Euler)** solver, $T_s = 1$ ms, stop time 20 s (trajectory duration $T = 18$ s; the Jacobian-transpose model runs 5 s). Torques are saturated at ±200 N m.
+All Simulink models run with the fixed-step **`ode1` (forward Euler)** solver, $T_s = 1$ ms, stop time 20 s (trajectory duration $T = 18$ s). Every run starts on the path ($\mathbf q_0$ = inverse kinematics of $P_1$). Torques are saturated at ±200 N m (never reached).
 
 ---
 
@@ -54,7 +54,7 @@ flowchart LR
     T -->|yd, ẏd, ÿd<br/>From Workspace| C1[CLIK_inv.slx]
     T --> C2[CLIK_accScheme.slx]
     T --> C3[CLIK_pinv.slx]
-    P -->|P12| C4[CLIK_transpose.slx]
+    T --> C4[CLIK_transpose.slx]
     T --> D1[adaptiveControl.slx]
     T --> D2[robustControl.slx]
     T --> D3[taskSpace_dynamics.slx]
@@ -68,11 +68,33 @@ flowchart LR
     Y["yd, ẏd, ÿd"] --> CL["2nd-order CLIK<br/>KP=50 I · KD=10 I"]
     CL -->|"qd, q̇d, q̈d"| R["q̇r = q̇d + Λ q̃<br/>q̈r = q̈d + Λ q̃̇<br/>σ = q̇r − q̇"]
     R --> L["τ = Y(q,q̇,q̇r,q̈r)·(π̂ [+u]) + KD σ"]
-    L --> S["sat ±200 N m"] --> RB[("Robot<br/>B q̈ + C q̇ + F q̇ + g = τ")]
+    L --> S["sat ±200 N m"] --> RB[("Robot + 5 kg payload<br/>B q̈ + C q̇ + F q̇ + g = τ")]
     RB -->|"q, q̇"| R
-    RB -->|"q, q̇"| U["adaptive: π̂̇ = Kπ Yᵀσ<br/>robust: u(Yᵀσ), ρ̄=2, ε=0.1"]
+    RB -->|"q, q̇"| U["adaptive: π̂̇ = Kπ Yᵀσ, π̂(0)=π₀<br/>robust: u(Yᵀσ), ρ̄=42, ε=0.1"]
     U --> L
 ```
+
+---
+
+## Dynamic model
+
+Lagrangian model with cylindrical links, reflected motor inertia $n_r^2 I_m = 4$ kg m², viscous friction $n_r^2 B_m = 1$ N m s/rad and a point payload $m_p$ at the end-effector. It is linear in 10 parameters, which are in turn linear in the payload: $\boldsymbol\pi(m_p)=\boldsymbol\pi_0+m_p\,\Delta\boldsymbol\pi$.
+
+$$
+B(\mathbf q)=\begin{bmatrix}b_{11} & 0 & 0\\ 0 & \pi_5+2\pi_4c_3 & \pi_6+\pi_4c_3\\ 0 & \pi_6+\pi_4c_3 & \pi_7\end{bmatrix},\qquad
+b_{11}=\pi_1+\pi_2\cos 2q_2+\pi_3\cos(2q_2+2q_3)+\pi_4\big(c_3+\cos(2q_2+q_3)\big)
+$$
+
+$$
+\mathbf g(\mathbf q)=\begin{bmatrix}0\\ \pi_8c_2+\pi_9c_{23}\\ \pi_9c_{23}\end{bmatrix},\qquad F=\pi_{10}I,\qquad C \text{ from the Christoffel symbols of } B
+$$
+
+| | π₁ | π₂ | π₃ | π₄ | π₅ | π₆ | π₇ | π₈ | π₉ | π₁₀ |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **π₀** — model without payload (controllers) | 5.104 | 0.827 | 0.202 | 0.625 | 6.108 | 0.429 | 4.429 | 36.79 | 12.26 | 1 |
+| **π(5)** — robot with 5 kg payload (plant) | 6.354 | 1.452 | 0.827 | 1.875 | 8.608 | 1.679 | 5.679 | 61.31 | 36.79 | 1 |
+
+The plant block `ROBOT/dirDyn` uses **π(5)**, while the controllers only know **π₀**: the payload is the uncertainty that the adaptive, robust and integral actions have to handle. The regressor $Y(\mathbf q,\dot{\mathbf q},\dot{\mathbf q}_r,\ddot{\mathbf q}_r)\in\mathbb R^{3\times10}$ satisfies $B\ddot{\mathbf q}_r+C\dot{\mathbf q}_r+F\dot{\mathbf q}_r+\mathbf g=Y\boldsymbol\pi$ and is used without normalisation.
 
 ---
 
@@ -81,44 +103,46 @@ flowchart LR
 | Scheme | Law | Gains |
 |---|---|---|
 | CLIK $J^{-1}$ | $\dot{\mathbf q}=J^{-1}(\dot{\mathbf y}_d+K\mathbf e)$ | $K=10I$ |
-| CLIK $J^{T}$ | $\dot{\mathbf q}=J^{T}K_t\mathbf e$ (regulation to $P_{12}$) | $K_t=20I$ |
+| CLIK $J^{T}$ | $\dot{\mathbf q}=J^{T}K_t\mathbf e$ (along the trajectory) | $K_t=100I$ |
 | CLIK 2nd order | $\ddot{\mathbf q}=J^{-1}(\ddot{\mathbf y}_d+K_D\dot{\mathbf e}+K_P\mathbf e-\dot J\dot{\mathbf q})$ | $K_P=50I,\ K_D=10I$ |
 | CLIK $J^{\dagger}$ ($xy$) | $\dot{\mathbf q}=J^\dagger(\dot{\mathbf y}_d+K\mathbf e)+(I-J^\dagger J)\,\alpha\nabla G,\ G=\sqrt{\det JJ^T}$ | $K=5I,\ \alpha=100$ |
-| Adaptive | $\boldsymbol\tau=Y\hat{\boldsymbol\pi}+K_D\boldsymbol\sigma,\ \dot{\hat{\boldsymbol\pi}}=K_\pi Y^T\boldsymbol\sigma$ | $\Lambda=10I,\ K_D=15I,\ K_\pi=200I,\ \hat{\boldsymbol\pi}_0=[0,0,0,18,5]$ |
-| Robust | $\boldsymbol\tau=Y(\hat{\boldsymbol\pi}+\mathbf u)+K_D\boldsymbol\sigma$, boundary-layer $\mathbf u$ | $\Lambda=10I,\ K_D=20I,\ \bar\rho=2,\ \epsilon=0.1,\ \hat{\boldsymbol\pi}=0$ |
-| Task-space ID + I | $\boldsymbol\tau=B\,J^{-1}_{\rm DLS}(\ddot{\mathbf y}_d+K_D\dot{\mathbf e}+K_P\mathbf e+K_I\!\int\!\mathbf e-\dot J\dot{\mathbf q})+\mathbf n$ | $K_P=25I,\ K_D=8I,\ K_I=10I,\ k_{\rm DLS}=0.05$ |
+| Adaptive | $\boldsymbol\tau=Y\hat{\boldsymbol\pi}+K_D\boldsymbol\sigma,\ \dot{\hat{\boldsymbol\pi}}=K_\pi Y^T\boldsymbol\sigma$ | $\Lambda=10I,\ K_D=15I,\ K_\pi=200I_{10},\ \hat{\boldsymbol\pi}(0)=\boldsymbol\pi_0$ |
+| Robust | $\boldsymbol\tau=Y(\hat{\boldsymbol\pi}+\mathbf u)+K_D\boldsymbol\sigma$, boundary-layer $\mathbf u$ | $\Lambda=10I,\ K_D=20I,\ \bar\rho=42,\ \epsilon=0.1,\ \hat{\boldsymbol\pi}=\boldsymbol\pi_0$ |
+| Task-space ID + I | $\boldsymbol\tau=\hat B\,J^{-1}_{\rm DLS}(\ddot{\mathbf y}_d+K_D\dot{\mathbf e}+K_P\mathbf e+K_I\!\int\!\mathbf e-\dot J\dot{\mathbf q})+\hat{\mathbf n}$ (model without payload) | $K_P=50I,\ K_D=12I,\ K_I=60I,\ k_{\rm DLS}=0.05$ |
 
 ---
 
 ## Results
 
 > [!NOTE]
-> All runs start from $\mathbf q_0=[1,1,-1]$ rad, i.e. **1.38 m** away from the first waypoint, so every scheme must first recover a large initial error. Settling time $t_s$ = instant after which $\|\mathbf e\|$ stays below the threshold; steady-state statistics on $t\in[2,20]$ s.
+> All runs start on the path ($\mathbf q_0$ = inverse kinematics of $P_1$; the residual $\|\mathbf e(0)\| = 3\cdot10^{-5}$ m comes from the 4-decimal rounding), so the metrics describe tracking over $t\in[0,20]$ s. For the dynamic controllers the Cartesian error is computed w.r.t. the original reference $\mathbf y_d(t)$.
 
 ### Kinematic inversion
 
-| Scheme | $t_s$ (1 cm) | $t_s$ (1 mm) | max $\|\mathbf e\|$ ($t\ge2$) | final $\|\mathbf e\|$ | peak $\lvert\dot q\rvert$ |
+| Scheme | max $\|\mathbf e\|$ | RMS $\|\mathbf e\|$ | final $\|\mathbf e\|$ | peak $\lvert\dot q\rvert$ |
+|---|:-:|:-:|:-:|:-:|
+| CLIK $J^{-1}$ | **5.4·10⁻⁵ m** | **1.5·10⁻⁵ m** | 1.4·10⁻¹⁴ m | 0.70 rad/s |
+| CLIK $J^{T}$ ($K_t = 100$) | 2.0·10⁻² m | 8.8·10⁻³ m | 6.8·10⁻¹⁵ m | 0.71 rad/s |
+| CLIK 2nd order | 1.3·10⁻⁴ m | 3.4·10⁻⁵ m | 1.4·10⁻¹¹ m | 0.70 rad/s |
+| CLIK $J^{\dagger}$ ($xy$) | 1.6·10⁻³ m | 1.7·10⁻⁴ m | 3.4·10⁻¹³ m | 9.78 rad/s |
+
+- **$J^{-1}$** and the **2nd-order CLIK** track to a few hundredths of a millimetre; the residual is the Euler discretisation error.
+- **$J^{T}$** has no feed-forward term, so its error scales with the path speed and with $K_t^{-1}$: max 2 cm at $t \approx 10.4$ s with $K_t = 100$ (≈ 8.5 cm with $K_t = 20$). It vanishes when the motion stops.
+- **$J^\dagger$** first straightens the elbow in ≈ 0.5 s (null-space self-motion up to 9.8 rad/s, $xy$ error peak 1.6 mm), then tracks $x,y$ like the inverse scheme. The dexterity index goes from 0.251 to a peak of 0.515. The extended forearm is the optimum of $G=\sqrt{\det J_{xy}J_{xy}^T}$ for the radial distance imposed by the task.
+
+### Dynamic control (robot with 5 kg payload, controllers without it)
+
+| Controller | max $\|\mathbf e\|$ | RMS $\|\mathbf e\|$ | final $\|\mathbf e\|$ | peak $\lvert\tau\rvert$ | $\int\|\boldsymbol\tau\|^2dt$ |
 |---|:-:|:-:|:-:|:-:|:-:|
-| CLIK $J^{-1}$ | **0.49 s** | **0.72 s** | 5.4·10⁻⁵ m | 1.9·10⁻¹⁴ m | 83.0 rad/s |
-| CLIK $J^{T}$ (regulation) | 1.74 s | 2.69 s | — | 3.9·10⁻⁶ m | **2.0 rad/s** |
-| CLIK 2nd order | 0.96 s | 1.50 s | 1.3·10⁻⁴ m | 1.4·10⁻¹¹ m | 61.2 rad/s |
-| CLIK $J^{\dagger}$ ($xy$) | 0.96 s | 1.42 s | 5.3·10⁻⁵ m | 3.4·10⁻¹³ m | 40.0 rad/s |
-
-- **$J^{-1}$** is the fastest but asks for an 83 rad/s joint-velocity peak; the residual tracking error is pure Euler discretisation error.
-- **2nd-order CLIK** gives the prescribed damping ($\omega_n = 7.07$ rad/s, $\zeta = 0.71$): slower, smoother — the reference generator used by the dynamic controllers.
-- **$J^\dagger$** reaches the same accuracy on the relaxed $xy$ task and raises the dexterity index from 0.324 to a peak of 0.515.
-- **$J^T$** is the gentlest (no inversion, no overshoot) and is used for regulation only.
-
-### Dynamic control
-
-| Controller | $t_s$ (1 cm) | RMS $\|\mathbf e\|$ ($t\ge2$) | final $\|\mathbf e\|$ | saturated samples | $\int\|\boldsymbol\tau\|^2dt$ | RMS $\|\boldsymbol\tau\|$ ($t\ge2$) |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|
-| Adaptive | 11.3 s | **2.6 cm** | 2.0 mm | **3.2 %** | **7.38·10⁴** | 13.9 N m |
-| Robust | 17.6 s | 2.9 cm | 9.8 mm | 3.8 % | 7.85·10⁴ | **11.8 N m** |
-| Task-space ID + I | **10.4 s** | 12.3 cm | **0.11 mm** | 5.7 % | 1.07·10⁵ | 12.9 N m |
+| Adaptive | 1.8 cm | 4.8 mm | **2.6·10⁻⁵ m** | 72.1 N m | 4.80·10⁴ |
+| Robust | **7.2 mm** | **4.3 mm** | 5.3 mm | 72.6 N m | 4.79·10⁴ |
+| Task-space ID + I | 4.3 cm | 14 mm | 5.4·10⁻⁵ m | 71.6 N m | 4.82·10⁴ |
+| Task-space ID, $K_I = 0$ | 8.7 cm | 58 mm | 6.1 cm | 71.8 N m | 4.64·10⁴ |
 
 > [!TIP]
-> **Adaptive** = best compromise between transient and steady-state accuracy · **Robust** = bounded ~1 cm residual (boundary layer) with the lowest steady torques · **Task-space ID + I** = longest transient (joint 2 winds up by $4\pi$ under saturation) but the integral action drives the Cartesian error to sub-millimetre.
+> - **Adaptive:** starts from the model without payload and learns it online. The gravity parameters converge to the true values (π̂₈ = 61.28 vs 61.31, π̂₉ = 36.78 vs 36.79) and the final error is the lowest.
+> - **Robust:** smallest error during the motion, but a bounded ≈ 5 mm residual remains because of the boundary layer (ε = 0.1).
+> - **Task-space ID:** without integral action the uncompensated payload leaves a constant **6.1 cm** error, mainly along $z$. With $K_I = 60I$ it is driven to **0.05 mm**.
 
 ---
 
@@ -126,9 +150,9 @@ flowchart LR
 
 | Option | How |
 |---|---|
-| **Interactive (recommended)** | [**Open the live demo →**](https://salvatore202.github.io/anthropomorphic-arm-kinematics-and-control/) three.js viewer: pick a controller, overlay others as ghost arms, scrub time, synchronized telemetry ($\mathbf q$, $\dot{\mathbf q}$, $\|\mathbf e\|$, $\boldsymbol\tau$ / dexterity) and metrics table. Space = play/pause. |
+| **Interactive (recommended)** | [**Open the live demo →**](https://salvatore202.github.io/anthropomorphic-arm-kinematics-and-control/) three.js viewer: pick a controller, overlay others as ghost arms (e.g. task-space control with and without integral action), scrub time, synchronized telemetry ($\mathbf q$, $\dot{\mathbf q}$, $\|\mathbf e\|$, $\boldsymbol\tau$ / dexterity) and metrics table. Space = play/pause. |
 | Animated GIF | `python tools/make_comparison_gif.py docs/data.json docs/media/controllers_comparison.gif` |
-| Re-generate data | `python tools/sim.py data/` → `python tools/metrics.py` → `python tools/export_web.py` (writes `docs/data.json`) |
+| Re-generate data | `python tools/sim.py data/` → `python tools/metrics.py data` → `python tools/export_web.py data docs/data.json` |
 
 The Python scripts in `tools/` are a line-by-line re-implementation of the Simulink block diagrams (same MATLAB Function code, gains, initial conditions and Euler integration) and reproduce the MATLAB scope outputs.
 
@@ -158,7 +182,7 @@ The Python scripts in `tools/` are a line-by-line re-implementation of the Simul
 **MATLAB** (R2023b or newer; Symbolic Math Toolbox for `get_kinematics`)
 
 1. Open the repository folder in MATLAB.
-2. Run `main_1.mlx` section by section — it adds the folders to the path, generates the trajectory (`choice = "qtl"` quintic, `"ttl"` trapezoidal) and calls `sim()` on every model followed by its `plotGraphics_*` script.
+2. Run `main_1.mlx` section by section — it adds the folders to the path, generates the trajectory (`choice = "qtl"` quintic, `"ttl"` trapezoidal) sets $\mathbf q_0$ and the gains ($K_t = 100I$) and calls `sim()` on every model followed by its `plotGraphics_*` script (`plotGraphics_transpose` for the Jacobian transpose).
 3. To run a single model, execute the sections up to *Initial conditions* and then e.g. `out = sim('adaptiveControl'); plotGraphics_adaptiveControl`.
 
 **Python reproduction** (optional)

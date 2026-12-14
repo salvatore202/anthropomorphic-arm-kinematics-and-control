@@ -14,5 +14,5 @@ function p = robot_params()
     p.g0 = 9.81;
     
     p.Im = 0.0004; p.Bm = 0.0001; p.nr = 100;  % parametri motore 
-    p.mpayload = 1;                                   % payload nominale 
+    p.mpayload = 5;                                   % payload nominale 
 end
