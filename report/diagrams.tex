@@ -1,0 +1,127 @@
+% ------------------------------------------------------------------
+%  Block diagrams reconstructed from the Simulink models (.slx XML)
+% ------------------------------------------------------------------
+\tikzset{
+  blk/.style={draw, thick, rectangle, minimum height=8mm, minimum width=12mm, align=center, fill=white, font=\small},
+  gblk/.style={blk, fill=black!5},
+  rblk/.style={blk, fill=red!8},
+  sumn/.style={draw, thick, circle, inner sep=0pt, minimum size=5mm, font=\scriptsize},
+  sig/.style={-{Latex[length=2mm]}, thick},
+  lab/.style={font=\scriptsize, inner sep=1pt},
+}
+
+\newcommand{\diagCLIKinv}{%
+\begin{tikzpicture}[node distance=9mm and 9mm]
+  \node (yd) {$\boldsymbol{y}_d$};
+  \node[sumn, right=8mm of yd] (s1) {};
+  \node[blk, right=of s1] (K) {$K$};
+  \node[sumn, right=of K] (s2) {};
+  \node[above=7mm of s2] (ydd) {$\dot{\boldsymbol{y}}_d$};
+  \node[rblk, right=of s2] (Ji) {$J^{-1}(\boldsymbol{q})$};
+  \node[gblk, right=of Ji] (int) {$\displaystyle\int$};
+  \node[right=10mm of int] (q) {$\boldsymbol{q}$};
+  \node[blk, below=10mm of Ji] (k) {$\boldsymbol{k}(\cdot)$};
+  \draw[sig] (yd) -- (s1); \draw[sig] (s1) -- node[lab,above]{$\boldsymbol{e}$} (K);
+  \draw[sig] (K) -- (s2); \draw[sig] (ydd) -- node[lab,right,pos=0.8]{$+$} (s2);
+  \draw[sig] (s2) -- (Ji); \draw[sig] (Ji) -- node[lab,above]{$\dot{\boldsymbol{q}}$} (int);
+  \draw[sig] (int) -- coordinate[pos=0.5](b) (q);
+  \draw[sig] (b) |- (k); \draw[sig] (k) -| node[lab,left,pos=0.9]{$-$} node[lab, below, pos=0.3]{$\boldsymbol{y}_e$} (s1);
+  \node[lab, above left=0mm of s1] {$+$};
+\end{tikzpicture}}
+
+\newcommand{\diagCLIKtr}{%
+\begin{tikzpicture}[node distance=9mm and 9mm]
+  \node (yd) {$P_{12}$};
+  \node[sumn, right=8mm of yd] (s1) {};
+  \node[blk, right=of s1] (K) {$K_t$};
+  \node[rblk, right=of K] (Jt) {$J^{T}(\boldsymbol{q})$};
+  \node[gblk, right=of Jt] (int) {$\displaystyle\int$};
+  \node[right=10mm of int] (q) {$\boldsymbol{q}$};
+  \node[blk, below=10mm of Jt] (k) {$\boldsymbol{k}(\cdot)$};
+  \draw[sig] (yd) -- (s1); \draw[sig] (s1) -- node[lab,above]{$\boldsymbol{e}$} (K);
+  \draw[sig] (K) -- (Jt); \draw[sig] (Jt) -- node[lab,above]{$\dot{\boldsymbol{q}}$} (int);
+  \draw[sig] (int) -- coordinate[pos=0.5](b) (q);
+  \draw[sig] (b) |- (k); \draw[sig] (k) -| node[lab,left,pos=0.9]{$-$} (s1);
+\end{tikzpicture}}
+
+\newcommand{\diagCLIKacc}{%
+\begin{tikzpicture}[node distance=7mm and 7mm]
+  \node[sumn] (s) {};
+  \node[left=12mm of s, yshift=6mm] (ydd) {$\ddot{\boldsymbol{y}}_d$};
+  \node[blk, left=12mm of s, yshift=-9mm] (KD) {$K_D$};
+  \node[blk, below=5mm of KD] (KP) {$K_P$};
+  \node[rblk, right=of s] (Ji) {$J^{-1}(\boldsymbol{q})$};
+  \node[gblk, right=of Ji] (i1) {$\displaystyle\int$};
+  \node[gblk, right=of i1] (i2) {$\displaystyle\int$};
+  \node[right=8mm of i2] (q) {$\boldsymbol{q}$};
+  \node[blk, above=8mm of Ji] (Jd) {$\dot J(\boldsymbol{q},\dot{\boldsymbol{q}})\dot{\boldsymbol{q}}$};
+  \node[sumn, left=6mm of KD] (se) {};
+  \node[sumn, left=6mm of KP] (sp) {};
+  \node[left=6mm of se] (yd1) {$\dot{\boldsymbol{y}}_d$};
+  \node[left=6mm of sp] (yd0) {$\boldsymbol{y}_d$};
+  \node[blk, below=8mm of i1] (Jq) {$J(\boldsymbol{q})\dot{\boldsymbol{q}}$};
+  \node[blk, below=6mm of Jq] (k) {$\boldsymbol{k}(\boldsymbol{q})$};
+  \draw[sig] (ydd) -| (s); \draw[sig] (KD) -| (s); \draw[sig] (KP) -| (s);
+  \draw[sig] (Jd) -| node[lab,right,pos=0.85]{$-$} (s);
+  \draw[sig] (s) -- (Ji); \draw[sig] (Ji) -- node[lab,above]{$\ddot{\boldsymbol{q}}$} (i1);
+  \draw[sig] (i1) -- coordinate[pos=0.5](bq) node[lab,above]{$\dot{\boldsymbol{q}}$} (i2); \draw[sig] (i2) -- coordinate[pos=0.4](b2) (q);
+  \draw[sig] (bq) |- (Jq); \draw[sig] (b2) |- (k);
+  \draw[sig] (Jq) -| node[lab,below,pos=0.1]{} (se); \draw[sig] (k) -| (sp);
+  \draw[sig] (yd1) -- (se); \draw[sig] (yd0) -- (sp);
+  \draw[sig] (se) -- node[lab,above]{$\dot{\boldsymbol{e}}$} (KD); \draw[sig] (sp) -- node[lab,above]{$\boldsymbol{e}$} (KP);
+\end{tikzpicture}}
+
+\newcommand{\diagCLIKpinv}{%
+\begin{tikzpicture}[node distance=8mm and 8mm]
+  \node (yd) {$\boldsymbol{y}_{d,xy}$};
+  \node[sumn, right=6mm of yd] (s1) {};
+  \node[blk, right=of s1] (K) {$K$};
+  \node[sumn, right=of K] (s2) {};
+  \node[above=6mm of s2] (ydd) {$\dot{\boldsymbol{y}}_{d,xy}$};
+  \node[rblk, right=of s2] (Jp) {$J^{\dagger}(\boldsymbol{q})$};
+  \node[sumn, right=of Jp] (s3) {};
+  \node[gblk, right=of s3] (int) {$\displaystyle\int$};
+  \node[right=8mm of int] (q) {$\boldsymbol{q}$};
+  \node[blk, above=8mm of s3] (P) {$I-J^{\dagger}J$};
+  \node[blk, left=8mm of P, fill=blue!6] (G) {$\alpha\,\nabla_{\boldsymbol{q}}G(\boldsymbol{q})$};
+  \node[blk, below=10mm of Jp] (k) {$\boldsymbol{k}_{xy}(\cdot)$};
+  \draw[sig] (yd) -- (s1); \draw[sig] (s1) -- node[lab,above]{$\boldsymbol{e}$} (K);
+  \draw[sig] (K) -- (s2); \draw[sig] (ydd) -- (s2); \draw[sig] (s2) -- (Jp); \draw[sig] (Jp) -- (s3);
+  \draw[sig] (G) -- node[lab,above]{$\dot{\boldsymbol{q}}_0$} (P); \draw[sig] (P) -- (s3);
+  \draw[sig] (s3) -- node[lab,above]{$\dot{\boldsymbol{q}}$} (int); \draw[sig] (int) -- coordinate[pos=0.5](b) (q);
+  \draw[sig] (b) |- (k); \draw[sig] (k) -| node[lab,left,pos=0.9]{$-$} (s1);
+\end{tikzpicture}}
+
+\newcommand{\diagJointCtrl}[2]{%
+\begin{tikzpicture}[node distance=7mm and 7mm]
+  \node[blk, minimum height=16mm] (clik) {2nd-order\\CLIK};
+  \node[left=6mm of clik] (y) {$\boldsymbol{y}_d,\dot{\boldsymbol{y}}_d,\ddot{\boldsymbol{y}}_d$};
+  \node[blk, right=10mm of clik, minimum height=16mm] (ref) {$\dot{\boldsymbol{q}}_r=\dot{\boldsymbol{q}}_d+\Lambda\tilde{\boldsymbol{q}}$\\$\ddot{\boldsymbol{q}}_r=\ddot{\boldsymbol{q}}_d+\Lambda\dot{\tilde{\boldsymbol{q}}}$\\$\boldsymbol{\sigma}=\dot{\boldsymbol{q}}_r-\dot{\boldsymbol{q}}$};
+  \node[rblk, right=8mm of ref, minimum height=16mm] (law) {#1};
+  \node[blk, right=7mm of law] (sat) {sat\\$\pm200$};
+  \node[gblk, right=7mm of sat, minimum height=16mm] (rob) {Robot\\$B\ddot{\boldsymbol{q}}+C\dot{\boldsymbol{q}}$\\$+F\dot{\boldsymbol{q}}+\boldsymbol{g}=\boldsymbol{\tau}$};
+  \node[blk, below=7mm of law, fill=blue!6] (upd) {#2};
+  \draw[sig] (y) -- (clik); \draw[sig] (clik) -- node[lab,above]{$\boldsymbol{q}_d,\dot{\boldsymbol{q}}_d,\ddot{\boldsymbol{q}}_d$} (ref);
+  \draw[sig] (ref) -- (law); \draw[sig] (law) -- node[lab,above]{$\boldsymbol{\tau}$} (sat); \draw[sig] (sat) -- (rob);
+  \draw[sig] (upd) -- (law);
+  \draw[sig] (rob.south) -- ++(0,-12mm) -| node[lab,pos=0.25,below]{$\boldsymbol{q},\dot{\boldsymbol{q}}$} (ref.south);
+  \draw[sig] (rob.south) ++(0,-12mm) -| (upd.south);
+\end{tikzpicture}}
+
+\newcommand{\diagTaskID}{%
+\begin{tikzpicture}[node distance=7mm and 7mm]
+  \node[sumn] (s) {};
+  \node[left=10mm of s, yshift=7mm] (ydd) {$\ddot{\boldsymbol{y}}_d$};
+  \node[blk, left=10mm of s, yshift=-6mm] (KD) {$K_D\dot{\boldsymbol{e}}+K_P\boldsymbol{e}+K_I\!\displaystyle\int\!\boldsymbol{e}$};
+  \node[rblk, right=of s] (Ji) {$J^{-1}_{\text{DLS}}(\boldsymbol{q})$};
+  \node[blk, right=of Ji] (B) {$B(\boldsymbol{q})$};
+  \node[sumn, right=of B] (s2) {};
+  \node[blk, above=7mm of s2] (n) {$\boldsymbol{n}(\boldsymbol{q},\dot{\boldsymbol{q}})$};
+  \node[blk, right=of s2] (sat) {sat};
+  \node[gblk, right=of sat] (rob) {Robot};
+  \node[blk, above=7mm of Ji] (Jd) {$\dot J\dot{\boldsymbol{q}}$};
+  \draw[sig] (ydd) -| (s); \draw[sig] (KD) -| (s); \draw[sig] (Jd) -| node[lab,right,pos=0.85]{$-$} (s);
+  \draw[sig] (s) -- (Ji); \draw[sig] (Ji) -- node[lab,above]{$\boldsymbol{y}$} (B); \draw[sig] (B) -- (s2); \draw[sig] (n) -- (s2);
+  \draw[sig] (s2) -- node[lab,above]{$\boldsymbol{\tau}$} (sat); \draw[sig] (sat) -- (rob);
+  \draw[sig] (rob.south) -- ++(0,-8mm) -| node[lab,pos=0.25,below]{$\boldsymbol{q},\dot{\boldsymbol{q}}\;\rightarrow\;\boldsymbol{k}(\boldsymbol{q}),\,J(\boldsymbol{q})\dot{\boldsymbol{q}}$} (KD.south);
+\end{tikzpicture}}

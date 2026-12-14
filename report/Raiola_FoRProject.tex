@@ -1,0 +1,772 @@
+\documentclass[12pt,a4paper,openany]{book}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[a4paper,top=3cm,bottom=3cm,left=3.2cm,right=3.2cm,headheight=15pt]{geometry}
+\usepackage{amsmath,amssymb,bm,mathtools}
+\usepackage{graphicx,float,booktabs,array,multirow}
+\usepackage[font=small]{caption}
+\usepackage{subcaption}
+\usepackage{fancyhdr}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc}
+\usepackage{siunitx}
+\sisetup{per-mode=symbol,group-digits=false}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xcolor}
+
+\graphicspath{{figs/}}
+\input{diagrams.tex}
+
+% ---- running heads in the style of the reference report ----
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\chaptermark}[1]{\markboth{\MakeUppercase{\chaptername\ \thechapter.\ #1}}{}}
+\renewcommand{\sectionmark}[1]{\markright{\MakeUppercase{\thesection.\ #1}}}
+\fancyhead[LE]{\small\thepage}\fancyhead[RE]{\small\leftmark}
+\fancyhead[LO]{\small\rightmark}\fancyhead[RO]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\small\thepage}\renewcommand{\headrulewidth}{0pt}}
+
+\newcommand{\q}{\boldsymbol{q}}
+\newcommand{\dq}{\dot{\boldsymbol{q}}}
+\newcommand{\ddq}{\ddot{\boldsymbol{q}}}
+\newcommand{\y}{\boldsymbol{y}}
+\newcommand{\e}{\boldsymbol{e}}
+\newcommand{\cc}[1]{c_{#1}}
+\newcommand{\sss}[1]{s_{#1}}
+
+\begin{document}
+\frontmatter
+% ======================= TITLE PAGE =======================
+\begin{titlepage}
+\centering
+{\large\textsc{Università degli Studi di Napoli Federico II}\par}
+\vspace{0.8cm}
+\includegraphics[width=0.32\textwidth]{unina_seal.png}\par
+\vspace{1.6cm}
+{\textsc{Master's Course in Automation Engineering and Robotics}\par}
+\vspace{0.6cm}
+{FOUNDATIONS OF ROBOTICS\\ TECHNICAL PROJECT\par}
+\vspace{2.2cm}
+{\LARGE\textsc{Modelling, Planning and\\[2pt] Control of an\\[2pt] Anthropomorphic Arm}\par}
+\vspace{2.8cm}
+\begin{tabular}{c@{\hspace{1.5cm}}c}
+\textbf{Author} & \textbf{Supervisor}\\
+Salvatore Raiola & Prof. Bruno Siciliano
+\end{tabular}
+\vfill
+{Academic Year 2025--2026\par}
+\end{titlepage}
+
+\tableofcontents
+
+\mainmatter
+% ==========================================================
+\chapter{Introduction}
+In this chapter the anthropomorphic arm studied in the project is introduced, together with the project data set, the objectives of the technical project and the organisation of the MATLAB/Simulink code base from which every model, gain and result reported in this document has been extracted.
+
+\section{Anthropomorphic Arm}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{robot_schematic.pdf}
+\caption{Schematization of the anthropomorphic arm: joint axes $z_0,z_1,z_2$, link lengths $a_2,a_3$ and end-effector position $p_e$.}
+\label{fig:robot}
+\end{figure}
+The robotic system is a three-degree-of-freedom anthropomorphic arm with three revolute joints. The first joint rotates the whole structure about the vertical axis $z_0$, while the second (shoulder) and third (elbow) joints, whose axes are parallel, move the two links of length $a_2$ and $a_3$ in a vertical plane. Since only the position of the end-effector is of interest, the operational space has dimension $m=3=n$ and the manipulator is kinematically non-redundant.
+
+\subsection{Data Set}
+The generalized coordinates are $\q=\begin{bmatrix}q_1 & q_2 & q_3\end{bmatrix}^T$. The parameters, defined in \texttt{robot\_params.m}, are summarised in Table~\ref{tab:params}: each link is a homogeneous cylinder, the actuators are geared DC motors and a concentrated payload is located at the end-effector.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{llll}
+\toprule
+Parameter & Symbol & Value & Unit\\
+\midrule
+Link lengths & $a_2=a_3$ & $0.5$ & \si{m}\\
+Link radius & $r$ & $0.1$ & \si{m}\\
+Link masses & $m_1=m_2=m_3$ & $5$ & \si{kg}\\
+Motor inertia & $I_m$ & $4\times10^{-4}$ & \si{kg.m^2}\\
+Motor viscous friction & $B_m$ & $1\times10^{-4}$ & \si{N.m.s/rad}\\
+Gear ratio & $n_r$ & $100$ & --\\
+End-effector payload & $m_p$ & $1$ & \si{kg}\\
+Gravity acceleration & $g_0$ & $9.81$ & \si{m/s^2}\\
+\bottomrule
+\end{tabular}
+\caption{Geometric, inertial and actuator parameters (\texttt{robot\_params.m}).}
+\label{tab:params}
+\end{table}
+
+\section{Objectives}
+The project aims to model, plan and control the arm by applying the main tools of the \emph{Foundations of Robotics} course. The activities are:
+\begin{itemize}
+\item \textbf{Kinematic and manipulability analysis}: direct kinematics, Jacobian, workspace and singularities, velocity and force manipulability ellipsoids over twelve configurations.
+\item \textbf{Trajectory planning}: an original Cartesian path through twelve points (more than the eleven required) with a straight segment, a $C^2$ cubic spline tracing the letter ``N'', a circular arc and several via points.
+\item \textbf{Inverse kinematics}: CLIK algorithms based on the Jacobian inverse and transpose, plus an acceleration-level (second-order) CLIK, with forward Euler integration and sampling time $T_s=\SI{1}{ms}$.
+\item \textbf{Redundancy resolution}: relaxation of the $z$ component of the task and a Jacobian pseudo-inverse CLIK maximising a dexterity index in the null space.
+\item \textbf{Dynamic control}: adaptive, robust and task-space inverse dynamics controllers, the latter with integral action to recover the steady-state error caused by the payload.
+\end{itemize}
+
+\section{Software Architecture}
+The code base is organised in numbered folders driven by the live script \texttt{main\_1.mlx}, which sets the parameters, generates the reference signals and calls \texttt{sim()} on each Simulink model (Table~\ref{tab:files}). All models use the fixed-step solver \texttt{ode1} (forward Euler) with $T_s=\SI{1e-3}{s}$ and a stop time of $\SI{20}{s}$, except the Jacobian-transpose model, which stops at $\SI{5}{s}$. The extra $\SI{2}{s}$ after the end of the $\SI{18}{s}$ trajectory are used to verify steady-state behaviour.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{p{4.2cm}p{8.6cm}}
+\toprule
+Folder / file & Content\\
+\midrule
+\texttt{0 - Workspace\_Setup} & \texttt{robot\_params}, symbolic DK and Jacobian (\texttt{get\_kinematics}), workspace and singularity plots\\
+\texttt{1 - Velocity\_and\_Force\_...} & \texttt{ManEllipsoids}: SVD-based velocity/force ellipsoids\\
+\texttt{2 - Trajectory\_Planning} & \texttt{Trajectory\_planning}: line, $C^2$ spline with virtual knots, 3D arc, quintic/trapezoidal timing law\\
+\texttt{3 - CLIK} & \texttt{CLIK\_inv.slx}, \texttt{CLIK\_transpose.slx}, \texttt{CLIK\_accScheme.slx}\\
+\texttt{4 - CLIK\_Pseudoinverse} & \texttt{CLIK\_pinv.slx} (relaxed $z$, dexterity gradient)\\
+\texttt{5 - Dynamic\_and\_Control} & \texttt{adaptiveControl.slx}, \texttt{robustControl.slx}, \texttt{taskSpace\_dynamics.slx}, \texttt{robot\_dynamics.m}\\
+\bottomrule
+\end{tabular}
+\caption{Structure of the project repository.}
+\label{tab:files}
+\end{table}
+
+\noindent All the figures of this report have been regenerated from a line-by-line re-implementation of the Simulink block diagrams (same equations, gains, initial conditions and integration scheme); the resulting curves coincide with the scope and \texttt{To Workspace} outputs stored in the live script.
+
+% ==========================================================
+\chapter{Kinematic Analysis}
+The kinematic analysis describes the relationship between joint variables and end-effector position and velocity. The direct kinematics is derived with the Denavit--Hartenberg convention, then the Jacobian is used to characterise singularities and manipulability.
+
+\section{Direct Kinematics}
+\subsection{Denavit--Hartenberg Convention}
+Frames are assigned according to the classical DH convention~\cite{siciliano2009}; the parameters, reported in the header of \texttt{robot\_params.m}, are listed in Table~\ref{tab:dh}.
+\begin{table}[H]
+\centering
+\begin{tabular}{ccccc}
+\toprule
+Link $i$ & $a_i$ & $\alpha_i$ & $d_i$ & $\theta_i$\\
+\midrule
+1 & $0$ & $\pi/2$ & $0$ & $q_1$\\
+2 & $a_2$ & $0$ & $0$ & $q_2$\\
+3 & $a_3$ & $0$ & $0$ & $q_3$\\
+\bottomrule
+\end{tabular}
+\caption{DH parameters of the anthropomorphic arm.}
+\label{tab:dh}
+\end{table}
+
+\subsection{Homogeneous Transformation Matrices}
+With the shorthand $c_i=\cos q_i$, $s_i=\sin q_i$, $c_{23}=\cos(q_2+q_3)$, $s_{23}=\sin(q_2+q_3)$, the elementary transformations implemented in \texttt{get\_kinematics.m} are
+\begin{equation}
+A^0_1=\begin{bmatrix} c_1&0&s_1&0\\ s_1&0&-c_1&0\\ 0&1&0&0\\0&0&0&1\end{bmatrix},\quad
+A^{i-1}_i=\begin{bmatrix} c_i&-s_i&0&a_ic_i\\ s_i&c_i&0&a_is_i\\ 0&0&1&0\\0&0&0&1\end{bmatrix},\; i=2,3,
+\end{equation}
+and their product gives
+\begin{equation}
+T^0_3(\q)=A^0_1A^1_2A^2_3=
+\begin{bmatrix}
+c_1c_{23} & -c_1s_{23} & s_1 & c_1(a_2c_2+a_3c_{23})\\
+s_1c_{23} & -s_1s_{23} & -c_1 & s_1(a_2c_2+a_3c_{23})\\
+s_{23} & c_{23} & 0 & a_2s_2+a_3s_{23}\\
+0&0&0&1
+\end{bmatrix}.
+\label{eq:T03}
+\end{equation}
+
+\subsection{End-Effector Position}
+The direct kinematics function used in every Simulink \texttt{Forward} block is the last column of~\eqref{eq:T03}:
+\begin{equation}
+\boldsymbol{p}_e=\boldsymbol{k}(\q)=\begin{bmatrix} c_1(a_2c_2+a_3c_{23})\\ s_1(a_2c_2+a_3c_{23})\\ a_2s_2+a_3s_{23}\end{bmatrix}.
+\label{eq:dk}
+\end{equation}
+
+\section{Jacobian Matrix}
+Since only the position is controlled, the (analytical $\equiv$ geometric) position Jacobian $J(\q)=\partial\boldsymbol{k}/\partial\q$ is used in all the algorithms:
+\begin{equation}
+J(\q)=\begin{bmatrix}
+-s_1(a_2c_2+a_3c_{23}) & -c_1(a_2s_2+a_3s_{23}) & -a_3c_1s_{23}\\
+\phantom{-}c_1(a_2c_2+a_3c_{23}) & -s_1(a_2s_2+a_3s_{23}) & -a_3s_1s_{23}\\
+0 & a_2c_2+a_3c_{23} & a_3c_{23}
+\end{bmatrix}.
+\label{eq:J}
+\end{equation}
+The second-order schemes also require $\dot J(\q,\dq)$, obtained by symbolic time differentiation of~\eqref{eq:J} and coded explicitly (with $a_2=a_3=0.5$~m) in the \texttt{Jdot} MATLAB Function blocks.
+
+\section{Workspace and Singularities Analysis}
+The workspace, sampled in \texttt{workspace.m} by evaluating~\eqref{eq:dk} on a $45^3$ grid of $q_i\in[-\pi,\pi]$, is the full sphere of radius $a_2+a_3=\SI{1}{m}$ centred at the shoulder (Fig.~\ref{fig:ws}a). The symbolic determinant returned by \texttt{get\_kinematics.m} is
+\begin{equation}
+\det J(\q)=-a_2a_3\,s_3\,(a_2c_2+a_3c_{23})=-\tfrac18(1+c_3)(s_{23}-s_2)\Big|_{a_2=a_3=0.5},
+\end{equation}
+which vanishes in two cases:
+\begin{itemize}
+\item \textbf{Elbow singularities}, $s_3=0$: the arm is fully extended ($q_3=0$, outer boundary sphere) or folded back ($q_3=\pi$; since $a_2=a_3$ the inner boundary degenerates into the origin).
+\item \textbf{Shoulder singularity}, $a_2c_2+a_3c_{23}=0$: the end-effector lies on the $z_0$ axis and the rotation of the first joint produces no motion.
+\end{itemize}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{workspace_singularities.pdf}
+\caption{(a) Workspace sampled through direct kinematics; (b) singular loci in task space.}
+\label{fig:ws}
+\end{figure}
+
+\section{Manipulability Analysis}
+Manipulability is evaluated in \texttt{ManEllipsoids.m} through the singular value decomposition $J=U\Sigma V^T$. The velocity ellipsoid $\dot{\boldsymbol{p}}^T(JJ^T)^{-1}\dot{\boldsymbol{p}}=1$ has principal axes $\boldsymbol{u}_i$ and semi-axes $\sigma_i$, whereas the force ellipsoid $\boldsymbol{\gamma}^T(JJ^T)\boldsymbol{\gamma}=1$ shares the same axes with semi-axes $1/\sigma_i$ (kineto-static duality). The scalar indices reported in Table~\ref{tab:manip} are the manipulability measure $w=\sqrt{\det(JJ^T)}=\prod_i\sigma_i$ and the condition number $\kappa=\sigma_{\max}/\sigma_{\min}$.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{clccc}
+\toprule
+\# & $\q^T$ [rad] & $\sigma_1,\sigma_2,\sigma_3$ & $w$ & $\kappa$\\
+\midrule
+1 & $[0,\ \pi/4,\ -\pi/2]$ & $0.809,\ 0.707,\ 0.309$ & $0.177$ & $2.62$\\
+2 & $[0,\ -\pi/6,\ \pi/2]$ & $0.809,\ 0.683,\ 0.309$ & $0.171$ & $2.62$\\
+3 & $[\pi/3,\ \pi/6,\ -\pi/2]$ & $0.809,\ 0.683,\ 0.309$ & $0.171$ & $2.62$\\
+4 & $[-\pi/4,\ \pi/3,\ -\pi/2]$ & $0.809,\ 0.683,\ 0.309$ & $0.171$ & $2.62$\\
+5 & $[\pi/6,\ \pi/4,\ -\pi/3]$ & $0.975,\ 0.837,\ 0.222$ & $0.181$ & $4.39$\\
+6 & $[-\pi/3,\ 0,\ -\pi/3]$ & $0.975,\ 0.750,\ 0.222$ & $0.162$ & $4.39$\\
+7 & $[2\pi/3,\ \pi/6,\ -2\pi/3]$ & $0.612,\ 0.433,\ 0.354$ & $0.094$ & $1.73$\\
+8 & $[-2\pi/3,\ -\pi/6,\ 2\pi/3]$ & $0.612,\ 0.433,\ 0.354$ & $0.094$ & $1.73$\\
+9 & $[0,\ \pi/6,\ 0.15]$ & $1.115,\ 0.824,\ 0.034$ & $0.031$ & $33.3$\\
+10 & $[\pi/2,\ -\pi/6,\ -0.15]$ & $1.115,\ 0.824,\ 0.034$ & $0.031$ & $33.3$\\
+11 & $[0,\ \pi/4,\ \pi/2-0.15]$ & $0.862,\ 0.287,\ 0.057$ & $0.014$ & $15.2$\\
+12 & $[-\pi/2,\ \pi/3,\ -\pi+0.20]$ & $0.500,\ 0.099,\ 0.091$ & $0.005$ & $5.50$\\
+\bottomrule
+\end{tabular}
+\caption{Configurations used for the manipulability analysis and corresponding indices.}
+\label{tab:manip}
+\end{table}
+
+\subsection{Velocity Manipulability}
+Configurations 1--8 lie in the dexterous region and exhibit well-conditioned ellipsoids ($\kappa\le4.4$); the manipulability is invariant to $q_1$ (configs 1--4 share the same singular values) since the base rotation does not alter the arm geometry. Configurations 9--12 approach the elbow-extended, shoulder and elbow-folded singularities: one semi-axis collapses ($\sigma_3=0.034$ for configs 9--10) and the ellipsoid degenerates into a disc, i.e. the arm cannot generate velocity along the radial direction.
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{ellips_v_1.pdf}
+\includegraphics[width=\textwidth]{ellips_v_2.pdf}
+\caption{Velocity manipulability ellipsoids: configurations 1--6 (top) and 7--12 (bottom).}
+\label{fig:ellv}
+\end{figure}
+
+\subsection{Force Manipulability}
+The force ellipsoids are the dual of the velocity ones: in the directions where velocity transmission is poor, the arm can balance large forces. Near singularities the axis $1/\sigma_3$ diverges, therefore a visual saturation of \SI{0.75}{m} is applied in the plots (configurations marked \emph{capped}), preserving the exact principal directions $\boldsymbol{u}_i$.
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{ellips_f_1.pdf}
+\includegraphics[width=\textwidth]{ellips_f_2.pdf}
+\caption{Force manipulability ellipsoids: configurations 1--6 (top) and 7--12 (bottom).}
+\label{fig:ellf}
+\end{figure}
+
+% ==========================================================
+\chapter{Trajectory Planning}
+\section{Introduction and Problem Statement}
+The goal is to design an original Cartesian trajectory for the end-effector position $\boldsymbol{p}(t)=[x(t)\ y(t)\ z(t)]^T$ that contains a straight segment, a circular arc and several via points. The path, specified by twelve waypoints, is composed of three consecutive primitives:
+\begin{enumerate}
+\item \textbf{Straight line} $P_1\to P_2$, parallel to the $x$ axis (approach segment);
+\item \textbf{$C^2$ cubic spline} $P_2\to P_{10}$, tracing the letter ``N'' in the frontal plane $x=\SI{0.48}{m}$;
+\item \textbf{3D circular arc} $P_{10}\to P_{11}\to P_{12}$, a semicircle of radius $R=\SI{0.14}{m}$ in the plane $y=\SI{0.24}{m}$ tangent to the right leg of the ``N''.
+\end{enumerate}
+
+\section{Task Space Path Generation and Waypoints}
+\begin{table}[H]
+\centering\small
+\begin{tabular}{crrrl}
+\toprule
+Point & $x$ [m] & $y$ [m] & $z$ [m] & Path feature\\
+\midrule
+$P_1$ & $-0.35$ & $-0.35$ & $-0.150$ & Start of straight segment\\
+$P_2$ & $0.25$ & $-0.35$ & $-0.150$ & Via point 1 (line $\to$ spline junction)\\
+$P_3$ & $0.48$ & $-0.24$ & $-0.150$ & Bottom-left vertex of ``N'' (via point 2)\\
+$P_4$ & $0.48$ & $-0.24$ & $0.075$ & Left-leg midpoint\\
+$P_5$ & $0.48$ & $-0.24$ & $0.300$ & Top-left vertex of ``N'' (via point 3)\\
+$P_6$ & $0.48$ & $-0.08$ & $0.150$ & First point on the diagonal\\
+$P_7$ & $0.48$ & $0.08$ & $0.000$ & Second point on the diagonal\\
+$P_8$ & $0.48$ & $0.24$ & $-0.150$ & Bottom-right vertex of ``N'' (via point 4)\\
+$P_9$ & $0.48$ & $0.24$ & $0.075$ & Right-leg midpoint\\
+$P_{10}$ & $0.48$ & $0.24$ & $0.300$ & Top-right vertex / spline $\to$ circle junction\\
+$P_{11}$ & $0.34$ & $0.24$ & $0.440$ & Apex of the circular arc\\
+$P_{12}$ & $0.20$ & $0.24$ & $0.300$ & End of trajectory\\
+\bottomrule
+\end{tabular}
+\caption{Cartesian waypoints of the multi-point trajectory (\texttt{main\_1.mlx}).}
+\label{tab:wp}
+\end{table}
+
+\section{Timing Law and Motion Parameterization}
+The geometric path $\boldsymbol{p}(s)$ is parameterised by the global arc length $s\in[0,S]$, with $S=L_{\text{line}}+S_{\text{spline}}+L_{\text{circle}}=0.600+1.813+0.440=\SI{2.853}{m}$. The default timing law (\texttt{choice = "qtl"}) is a quintic polynomial over $T=\SI{18}{s}$ sampled at $\Delta t=\SI{1}{ms}$:
+\begin{equation}
+s(t)=S\left(10\tau^3-15\tau^4+6\tau^5\right),\qquad \tau=t/T,
+\end{equation}
+which satisfies $s(0)=0,\ s(T)=S$ and $\dot s=\ddot s=0$ at both ends. The Cartesian velocity and acceleration follow from the chain rule:
+\begin{equation}
+\dot{\boldsymbol{p}}=\boldsymbol{p}'(s)\,\dot s,\qquad \ddot{\boldsymbol{p}}=\boldsymbol{p}'(s)\,\ddot s+\boldsymbol{p}''(s)\,\dot s^2 .
+\end{equation}
+As an alternative (\texttt{choice = "ttl"}), a trapezoidal velocity profile with acceleration time $t_c=\SI{0.5}{s}$, $\dot s_{\max}=S/(T-t_c)$ and $\ddot s_{\max}=\dot s_{\max}/t_c$ is available.
+
+\section{Detailed Path Primitives Description}
+\subsection{Straight Line Primitive ($P_1\to P_2$)}
+With $L_{\text{line}}=\|P_2-P_1\|=\SI{0.6}{m}$ and unit tangent $\boldsymbol{t}=(P_2-P_1)/L_{\text{line}}=[1\ 0\ 0]^T$, the segment is $\boldsymbol{p}(\sigma)=P_1+\boldsymbol{t}\sigma$, with $\boldsymbol{p}'=\boldsymbol{t}$ and $\boldsymbol{p}''=\boldsymbol{0}$ (zero curvature).
+
+\subsection{Cubic Spline Primitive with Virtual Knots ($P_2\to P_{10}$)}
+The spline is parameterised by the chord length between consecutive knots; each segment $k$ is $\boldsymbol{p}_k(u)=\boldsymbol{c}_{0k}+\boldsymbol{c}_{1k}u+\boldsymbol{c}_{2k}u^2+\boldsymbol{c}_{3k}u^3$. A natural cubic spline cannot simultaneously interpolate all the via points and match both tangent and curvature vectors at the two ends: the system would be over-determined by four vector conditions. Following \texttt{solveCubicSplineTwoVirtualKnots}, two \emph{virtual knots} with free position are inserted in the first and last intervals at relative ratio $\eta=0.35$; the resulting square linear system $A\,C=B$ ($40\times40$) imposes interpolation of $P_2,\dots,P_{10}$, $C^0/C^1/C^2$ continuity at all interior knots, and the boundary conditions
+\begin{equation}
+\boldsymbol{p}'(0)=\boldsymbol{t}_{\text{line}},\quad \boldsymbol{p}''(0)=\boldsymbol{0},\qquad \boldsymbol{p}'(S_{\text{spline}})=\boldsymbol{t}_{\text{circle}}(P_{10}),\quad \boldsymbol{p}''(S_{\text{spline}})=\boldsymbol{a}_{\text{circle}}(P_{10}).
+\end{equation}
+
+\subsection{3D Circular Arc Primitive ($P_{10}\to P_{12}$)}
+\texttt{circleThroughThreePoints} builds a local frame $R_{\text{plane}}=[\boldsymbol{e}_x\ \boldsymbol{e}_y\ \boldsymbol{e}_z]$ with $\boldsymbol{e}_z$ normal to the plane of $P_{10},P_{11},P_{12}$, solves for the centre $\boldsymbol{c}=[0.34\ 0.24\ 0.30]^T$\,m and radius $R=\SI{0.14}{m}$, and determines the sweep $\Delta\theta=\pi$ (semicircle, $L_{\text{circle}}=R\Delta\theta=\SI{0.440}{m}$):
+\begin{equation}
+\boldsymbol{p}(\sigma)=\boldsymbol{c}+R_{\text{plane}}\begin{bmatrix}R\cos\theta\\ R\sin\theta\\0\end{bmatrix},\qquad \theta=\theta_0\pm\sigma/R,
+\end{equation}
+with constant curvature $\kappa=1/R=\SI{7.14}{m^{-1}}$.
+
+\section{Results and Graphical Analysis}
+\subsection{Continuity Verification}
+The script checks the junction errors analytically; the values obtained are at machine precision (Table~\ref{tab:cont}), confirming $C^2$ geometric continuity of the whole path.
+\begin{table}[H]
+\centering
+\begin{tabular}{lccc}
+\toprule
+Junction & Position (C0) [m] & Tangent (C1) & Curvature (C2) [1/m]\\
+\midrule
+$P_2$ (line $\to$ spline) & $0.0$ & $5.1\times10^{-16}$ & $0.0$\\
+$P_{10}$ (spline $\to$ circle) & $6.2\times10^{-17}$ & $1.4\times10^{-16}$ & $6.2\times10^{-17}$\\
+\bottomrule
+\end{tabular}
+\caption{Continuity errors at the junctions between primitives.}
+\label{tab:cont}
+\end{table}
+
+\subsection{Geometric Path in Task Space}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.86\textwidth]{traj3d.pdf}
+\caption{3D geometric path: straight line, ``N''-shaped $C^2$ spline and circular arc, with waypoints and virtual knots.}
+\label{fig:traj3d}
+\end{figure}
+
+\subsection{Curvature Profile}
+The curvature $\kappa(s)=\|\boldsymbol{p}'\times\boldsymbol{p}''\|/\|\boldsymbol{p}'\|^3$ (Fig.~\ref{fig:curv}) starts at zero on the line, grows continuously through the junction $P_2$ thanks to the virtual knots, shows the local peaks associated with the corners of the ``N'' and reaches the constant value $1/R$ at $P_{10}$ without jumps.
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{curvature.pdf}
+\caption{Curvature profile $\kappa(s)$ along the path.}
+\label{fig:curv}
+\end{figure}
+
+\subsection{Time Parameterization Law Profiles}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{timing_qtl.pdf}
+\caption{Quintic timing law: $s(t)$, $\dot s(t)$ and $\ddot s(t)$ ($\dot s_{\max}=\SI{0.297}{m/s}$, $|\ddot s|_{\max}=\SI{0.051}{m/s^2}$).}
+\label{fig:qtl}
+\end{figure}
+\subsection{Task-Space Kinematic Profiles}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{cart_qtl.pdf}
+\caption{Desired Cartesian position, velocity and acceleration under the quintic timing law ($\|\dot{\boldsymbol p}\|_{\max}=\SI{0.41}{m/s}$, $\|\ddot{\boldsymbol p}\|_{\max}=\SI{1.21}{m/s^2}$).}
+\label{fig:cartqtl}
+\end{figure}
+
+\subsection{Comparison with the Trapezoidal Velocity Profile}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{timing_ttl.pdf}
+\caption{Trapezoidal timing law with $t_c=\SI{0.5}{s}$: $s(t)$, $\dot s(t)$ and $\ddot s(t)$.}
+\label{fig:ttl}
+\end{figure}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{cart_ttl.pdf}
+\caption{Cartesian profiles under the trapezoidal timing law.}
+\label{fig:cartttl}
+\end{figure}
+The trapezoidal law keeps a lower cruise speed ($\dot s_{\max}=\SI{0.163}{m/s}$) but its acceleration is discontinuous, with steps of $\pm\SI{0.326}{m/s^2}$ at $t=0$, $t_c$, $T-t_c$ and $T$, which propagate as jumps in $\ddot{\boldsymbol p}(t)$ and therefore as torque steps in the dynamic controllers. The quintic law is continuous in acceleration and is selected as the reference for all subsequent simulations.
+
+% ==========================================================
+\chapter{CLIK Implementation}
+\section{Introduction}
+This chapter presents the closed-loop inverse kinematics (CLIK) schemes implemented in Simulink. The reference signals $\y_d,\dot\y_d,\ddot\y_d$ of Chapter~3 are fed through \texttt{From Workspace} blocks (\emph{holding final value} after $T=\SI{18}{s}$). Every scheme starts from the same initial configuration
+\begin{equation}
+\q_0=\begin{bmatrix}1 & 1 & -1\end{bmatrix}^T\ \text{rad}\quad\Rightarrow\quad \boldsymbol{k}(\q_0)=\begin{bmatrix}0.416 & 0.648 & 0.421\end{bmatrix}^T\,\text{m},
+\end{equation}
+which is $\|\e(0)\|=\SI{1.382}{m}$ away from $P_1$; the schemes must therefore recover a large initial error before tracking. Integration is performed with forward Euler at $T_s=\SI{1}{ms}$.
+
+\section{Velocity-Level CLIK}
+\subsection{Jacobian Inverse}
+\begin{figure}[H]
+\centering
+\resizebox{0.95\textwidth}{!}{\diagCLIKinv}
+\caption{CLIK with Jacobian inverse (\texttt{CLIK\_inv.slx}).}
+\label{fig:dinv}
+\end{figure}
+\noindent The joint velocities are computed as
+\begin{equation}
+\dq=J^{-1}(\q)\left(\dot\y_d+K\e\right),\qquad \e=\y_d-\boldsymbol{k}(\q),\qquad K=10\,I_3,
+\label{eq:clikinv}
+\end{equation}
+which yields the decoupled error dynamics $\dot\e+K\e=\boldsymbol{0}$. A \texttt{check\_error} subsystem additionally computes $\dot\e=\dot\y_d-J(\q)\dq$ and the norms $\|\e\|,\|\dot\e\|$.
+
+\subsection{Jacobian Transpose}
+\begin{figure}[H]
+\centering
+\resizebox{0.8\textwidth}{!}{\diagCLIKtr}
+\caption{CLIK with Jacobian transpose (\texttt{CLIK\_transpose.slx}).}
+\label{fig:dtr}
+\end{figure}
+\noindent The transpose scheme avoids matrix inversion:
+\begin{equation}
+\dq=J^T(\q)K_t\e,\qquad K_t=20\,I_3 .
+\end{equation}
+Choosing the Lyapunov function $V=\frac12\e^TK_t\e$ gives $\dot V=-\e^TK_tJJ^TK_t\e\le0$ for a constant reference; therefore, as implemented in the model, the scheme is used for \emph{regulation} towards the constant final point $P_{12}$ over \SI{5}{s}. Asymptotic stability holds as long as $K_t\e\notin\mathcal N(J^T)$.
+
+\subsection{Simulation Results}
+\paragraph{Jacobian inverse.} The large initial error is recovered in about half a second: $\|\e\|<\SI{1}{cm}$ after \SI{0.49}{s} and $<\SI{1}{mm}$ after \SI{0.72}{s}. The price is a joint velocity peak of \SI{83}{rad/s} at $t\approx0$, since $K\e(0)$ is large and $J(\q_0)$ is moderately conditioned. Afterwards the tracking error stays below $\SI{5.4e-5}{m}$ (RMS $\SI{1.6e-5}{m}$ for $t\ge\SI{2}{s}$); the residual is the Euler discretisation error, proportional to $T_s$ and to the trajectory acceleration, and vanishes once the reference stops ($\|\e(20)\|\approx10^{-14}$\,m). Note in Fig.~\ref{fig:invq} that $q_1$ settles around $\SI{7.16}{rad}$, i.e. the base rotates by more than one full turn: the CLIK has no joint-range limit and chooses the closest solution compatible with the initial transient.
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{inv_qqd.pdf}
+\caption{Jacobian inverse: joint positions $\q(t)$ and velocities $\dq(t)$.}
+\label{fig:invq}
+\end{figure}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{inv_e.pdf}
+\caption{Jacobian inverse: task-space error components $\e(t)$ (left) and norm $\|\e\|$ in log scale (right).}
+\end{figure}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{inv_ed.pdf}
+\caption{Jacobian inverse: velocity error $\dot\e(t)$ and its norm.}
+\end{figure}
+
+\paragraph{Jacobian transpose.} With the regulation set-up, the error $\|\e(0)\|=\SI{0.477}{m}$ decreases monotonically without overshoot, reaching \SI{1}{cm} at \SI{1.74}{s}, \SI{1}{mm} at \SI{2.69}{s} and \SI{3.9e-6}{m} at $t=\SI{5}{s}$. The joint velocities stay below \SI{2}{rad/s}, about forty times lower than with the inverse, which shows the gentler (gradient-like) nature of the transpose law.
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{tr_qqd.pdf}
+\caption{Jacobian transpose: joint positions and velocities.}
+\end{figure}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{tr_e.pdf}
+\caption{Jacobian transpose: error components and norm during regulation to $P_{12}$.}
+\end{figure}
+
+\section{Acceleration-Level CLIK Scheme}
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{\diagCLIKacc}
+\caption{Second-order CLIK (\texttt{CLIK\_accScheme.slx}).}
+\label{fig:dacc}
+\end{figure}
+\noindent Differentiating $\dot\y=J\dq$ gives $\ddot\y=J\ddq+\dot J\dq$. The second-order CLIK computes
+\begin{equation}
+\ddq=J^{-1}(\q)\left(\ddot\y_d+K_D\dot\e+K_P\e-\dot J(\q,\dq)\dq\right),\qquad K_P=50\,I_3,\ K_D=10\,I_3,
+\end{equation}
+and integrates twice (discrete-time integrators, $\dq(0)=\boldsymbol 0$, $\q(0)=\q_0$). The closed-loop error obeys
+\begin{equation}
+\ddot\e+K_D\dot\e+K_P\e=\boldsymbol 0,
+\end{equation}
+a set of decoupled second-order systems with $\omega_n=\sqrt{50}=\SI{7.07}{rad/s}$ and $\zeta=K_D/(2\omega_n)=0.71$.
+
+\subsection{Joint-Space Quantities}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{acc_qqd.pdf}
+\caption{Second-order CLIK: joint positions, velocities and accelerations.}
+\end{figure}
+
+\subsection{Task-Space Error}
+The error converges with the prescribed damping: $\|\e\|<\SI{1}{cm}$ at \SI{0.96}{s} and $<\SI{1}{mm}$ at \SI{1.50}{s}. Compared with the first-order scheme the transient is slower but the joint velocity peak is reduced to \SI{61}{rad/s}, since the correction acts on accelerations. The steady tracking error is \SI{1.3e-4}{m} at most (RMS \SI{3.7e-5}{m}).
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{acc_e.pdf}
+\caption{Second-order CLIK: position error $\e$ and its norm.}
+\end{figure}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{acc_ed.pdf}
+\caption{Second-order CLIK: velocity error $\dot\e$ and its norm.}
+\end{figure}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{acc_edd.pdf}
+\caption{Second-order CLIK: acceleration error $\ddot\e=\ddot\y_d-(J\ddq+\dot J\dq)$ and its norm.}
+\end{figure}
+
+\section{Solving Redundancy by Dexterity Optimization}
+\subsection{Relaxed Task-Space Formulation and Pseudoinverse}
+To introduce functional redundancy, the $z$ component of the task is relaxed: the task is $\y_{xy}=[x\ y]^T$, $J_{xy}\in\mathbb R^{2\times3}$ is made of the first two rows of~\eqref{eq:J} and the degree of redundancy is $n-m=1$. The scheme of Fig.~\ref{fig:dpinv} implements
+\begin{equation}
+\dq=J^{\dagger}(\q)\left(\dot\y_{d,xy}+K\e_{xy}\right)+\left(I_3-J^{\dagger}J\right)\dq_0,\qquad J^{\dagger}=J^T(JJ^T)^{-1},\quad K=5\,I_2 .
+\end{equation}
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{\diagCLIKpinv}
+\caption{Pseudo-inverse CLIK with null-space dexterity optimisation (\texttt{CLIK\_pinv.slx}).}
+\label{fig:dpinv}
+\end{figure}
+
+\subsection{Dexterity Optimization}
+The arbitrary velocity $\dq_0$ is chosen as the gradient of the manipulability measure of the relaxed task,
+\begin{equation}
+\dq_0=\alpha\,\nabla_{\q}G(\q),\qquad G(\q)=\sqrt{\det\left(J_{xy}(\q)J_{xy}^T(\q)\right)},\qquad \alpha=100,
+\end{equation}
+whose analytical gradient is hard-coded in the block \texttt{MATLAB Function2} (the first component is identically zero because $G$ does not depend on $q_1$; the expression has been verified numerically against finite differences of $G$). Since the projector annihilates the component of $\dq_0$ in the range of $J^T$, the self-motion does not perturb the $xy$ tracking.
+
+\subsection{Simulation Results}
+The $xy$ error decays from \SI{1.26}{m} to \SI{1}{cm} in \SI{0.96}{s} and to \SI{1}{mm} in \SI{1.42}{s}, with a steady error of at most \SI{5.3e-5}{m}. The secondary velocity $\dq_0$ remains large ($|\dot q_{0,2}|$ up to $\approx\SI{100}{rad/s}$) because $\alpha$ is high, but its projection $(I-J^\dagger J)\dq_0$ is small after the transient: the gradient is almost entirely aligned with the range of $J_{xy}^T$, i.e. the null space is nearly orthogonal to the direction of steepest ascent along most of the path. The dexterity index (Fig.~\ref{fig:pinvw}) rises from $G(\q_0)=0.324$ to a maximum of $0.515$ at $t\approx\SI{11.2}{s}$ and ends at $0.332$; the $z$ coordinate, being free, deviates up to \SI{1.15}{m} from the original reference. Joint $q_3$ settles close to $0.12$~rad, i.e. the elbow is kept almost extended, which is the configuration that maximises planar ($xy$) mobility for the given radial distance.
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{pinv_qqd.pdf}
+\caption{Pseudo-inverse CLIK: joint positions and velocities.}
+\end{figure}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{pinv_null.pdf}
+\caption{Secondary joint velocity $\dq_0$ (top) and projected null-space self-motion (bottom).}
+\end{figure}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{pinv_e.pdf}
+\caption{Pseudo-inverse CLIK: $xy$ error components and norm.}
+\end{figure}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{pinv_w.pdf}
+\caption{Evolution of the dexterity index $G(\q)$ during task execution.}
+\label{fig:pinvw}
+\end{figure}
+
+% ==========================================================
+\chapter{Dynamic Model and Control Design}
+\section{Dynamic Model}
+The plant is simulated in the \texttt{ROBOT} subsystem, where the MATLAB Function \texttt{dirDyn} solves the direct dynamics
+\begin{equation}
+B(\q)\ddq+C(\q,\dq)\dq+F\dq+\boldsymbol g(\q)=\boldsymbol\tau
+\label{eq:dyn}
+\end{equation}
+and two discrete-time integrators provide $\dq$ and $\q$ ($\dq(0)=\boldsymbol 0$, $\q(0)=\q_0$). The numerical matrices hard-coded in the block are
+\begin{gather}
+B(\q)=\begin{bmatrix}
+b_{11}(\q) & 0 & 0\\
+0 & \tfrac{80381}{15000}+\tfrac12 c_3 & \tfrac{113}{1200}+\tfrac14 c_3\\
+0 & \tfrac{113}{1200}+\tfrac14 c_3 & \tfrac{1123}{240}
+\end{bmatrix},\\
+b_{11}(\q)=\tfrac{157}{32}+\tfrac{157}{480}\cos 2q_2+\tfrac14\cos(2q_2+q_3)+\tfrac18\cos(2q_2+2q_3)+\tfrac14 c_3,
+\end{gather}
+where the constant $n_r^2I_m=\SI{4}{kg.m^2}$ reflected motor inertia appears on the diagonal. The viscous friction matrix is $F=n_r^2B_m\,I_3=I_3$\,\si{N.m.s/rad}, the Coriolis matrix $C(\q,\dq)$ is built from the Christoffel symbols of $B$, and
+\begin{equation}
+\boldsymbol g(\q)=\begin{bmatrix}0\\ \tfrac{6867}{400}c_2+\tfrac{981}{200}c_{23}\\ \tfrac{981}{200}c_{23}\end{bmatrix}\ \si{N.m}.
+\end{equation}
+All the controllers deliver torques through a saturation block of $\pm\SI{200}{N.m}$. The same model is used, in parametric form, by the function \texttt{robot\_dynamics.m}, which includes the payload $m_p=\SI{1}{kg}$ by shifting the centre of mass of link~3.
+
+\paragraph{Linearity in the parameters.} The adaptive and robust controllers exploit the regressor form $B\ddq+C\dq+\boldsymbol g=Y(\q,\dq,\dq_r,\ddq_r)\boldsymbol\pi$ with $\boldsymbol\pi\in\mathbb R^5$. The regressor implemented in the block \texttt{regressor} is
+\begin{equation}
+Y=\begin{bmatrix}
+\ddot q_{r1} & \ddot q_{r1} & 2c_3\ddot q_{r1}-2s_3(\dot q_2+\dot q_3)\dot q_{r1} & 0 & 0\\
+\ddot q_{r2} & \ddot q_{r2}+\ddot q_{r3} & c_3(2\ddot q_{r2}+\ddot q_{r3})-s_3\dot q_3\dot q_{r2}-s_3(\dot q_2+\dot q_3)\dot q_{r3} & c_2 & c_{23}\\
+0 & \ddot q_{r2}+\ddot q_{r3} & c_3\ddot q_{r2}-s_3\dot q_2\dot q_{r2} & 0 & c_{23}
+\end{bmatrix},
+\end{equation}
+normalised as $Y/(1+\|Y\|_F)$ in the adaptive scheme and as $Y/(1+\|Y\|_F^2)$ in the robust scheme to bound the parameter update and the robust term. The regressor does not model the viscous friction $F\dq$, which therefore acts as a structured uncertainty for both controllers.
+
+\section{Adaptive Control}
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{\diagJointCtrl{$\boldsymbol\tau=Y\hat{\boldsymbol\pi}+K_D\boldsymbol\sigma$}{$\dot{\hat{\boldsymbol\pi}}=K_\pi Y^T\boldsymbol\sigma$}}
+\caption{Adaptive control architecture (\texttt{adaptiveControl.slx}).}
+\label{fig:dadapt}
+\end{figure}
+\noindent The joint references $\q_d,\dq_d,\ddq_d$ are generated online by a second-order CLIK identical to that of Section~4.3 ($K_P=50I$, $K_D=10I$). Following the Slotine--Li approach~\cite{siciliano2009}, with $\tilde\q=\q_d-\q$ the reference velocity and the sliding variable are
+\begin{equation}
+\dq_r=\dq_d+\Lambda\tilde\q,\qquad \ddq_r=\ddq_d+\Lambda\dot{\tilde\q},\qquad \boldsymbol\sigma=\dq_r-\dq,\qquad \Lambda=10\,I_3 .
+\end{equation}
+The control and parameter update laws are
+\begin{equation}
+\boldsymbol\tau=Y\hat{\boldsymbol\pi}+K_D\boldsymbol\sigma,\qquad \dot{\hat{\boldsymbol\pi}}=K_\pi Y^T\boldsymbol\sigma,\qquad K_D=15\,I_3,\quad K_\pi=200\,I_5,
+\end{equation}
+with initial estimate $\hat{\boldsymbol\pi}(0)=[0\ 0\ 0\ 18\ 5]^T$ (only the gravitational parameters are initialised).
+
+\subsection{Simulation Results}
+Since the robot starts at $\q_0$, which is also the initial state of the inner CLIK, $\tilde\q(0)=\boldsymbol 0$; the joint error then grows during the first second because the CLIK references move fast to recover the Cartesian error of \SI{1.38}{m}, reaching $\|\tilde\q\|_{\max}=\SI{2.32}{rad}$ while the torques saturate on all joints ($3.2\%$ of the samples, all within the first \SI{2}{s}). The estimates (Fig.~\ref{fig:pihat}) converge towards $\hat{\boldsymbol\pi}(20)=[27.1\ 11.2\ 4.64\ 49.0\ 13.1]^T$; after the transient the joint error remains bounded and decreases to \SI{5.6e-3}{rad} at $t=\SI{20}{s}$. In Cartesian space the RMS error for $t\ge\SI{2}{s}$ is \SI{2.6}{cm} and the final error is \SI{2.0}{mm}.
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{adaptive_qqd.pdf}
+\caption{Adaptive control: joint positions and velocities.}
+\end{figure}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{adaptive_e.pdf}
+\caption{Adaptive control: joint tracking error $\tilde\q=\q_d-\q$ and its norm.}
+\end{figure}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{adaptive_ed.pdf}
+\caption{Adaptive control: velocity tracking error $\dot{\tilde\q}$.}
+\end{figure}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{adaptive_tau.pdf}
+\caption{Adaptive control: control torques $\boldsymbol\tau(t)$ (dotted: saturation limits).}
+\end{figure}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{adaptive_pi.pdf}
+\caption{Adaptive control: evolution of the parameter estimates $\hat{\boldsymbol\pi}(t)$.}
+\label{fig:pihat}
+\end{figure}
+
+\section{Robust Control}
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{\diagJointCtrl{$\boldsymbol\tau=Y(\hat{\boldsymbol\pi}+\boldsymbol u)+K_D\boldsymbol\sigma$}{$\boldsymbol u(\boldsymbol z),\ \boldsymbol z=Y^T\boldsymbol\sigma$}}
+\caption{Robust control architecture (\texttt{robustControl.slx}).}
+\label{fig:drob}
+\end{figure}
+\noindent The robust scheme shares the reference structure of the adaptive one ($\Lambda=10I_3$), but the inner second-order CLIK uses a damped least-squares inverse $J^{-1}_{\text{DLS}}=J^T(JJ^T+k^2I)^{-1}$ with $k=0.05$, and the parameters are not updated. With nominal estimate $\hat{\boldsymbol\pi}=\boldsymbol 0$,
+\begin{equation}
+\boldsymbol\tau=Y\left(\hat{\boldsymbol\pi}+\boldsymbol u\right)+K_D\boldsymbol\sigma,\qquad K_D=20\,I_3,
+\end{equation}
+and the robustifying term, with boundary layer to avoid chattering, is
+\begin{equation}
+\boldsymbol u=\begin{cases}\dfrac{\bar\rho}{\|\boldsymbol z\|}\boldsymbol z, & \|\boldsymbol z\|>\epsilon\\[2mm] \dfrac{\bar\rho}{\epsilon}\boldsymbol z, & \|\boldsymbol z\|\le\epsilon\end{cases},\qquad \boldsymbol z=Y^T\boldsymbol\sigma,\quad \bar\rho=2,\quad \epsilon=0.1 .
+\end{equation}
+
+\subsection{Simulation Results}
+The joint error peaks at \SI{3.31}{rad} during the saturated transient ($3.8\%$ of the samples saturated) and is then kept uniformly bounded: the Cartesian error never exceeds \SI{7.5}{cm} for $t\ge\SI{2}{s}$ (RMS \SI{2.9}{cm}), but, as expected for a boundary-layer design, it does not converge to zero, settling at about \SI{1}{cm} (joint error \SI{2.2e-2}{rad}). The norm of $\boldsymbol u$ (Fig.~\ref{fig:robu}) saturates at $\bar\rho$ during the transient and enters the linear region afterwards.
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{robust_qqd.pdf}
+\caption{Robust control: joint positions and velocities.}
+\end{figure}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{robust_tau.pdf}
+\caption{Robust control: control torques $\boldsymbol\tau(t)$.}
+\end{figure}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{robust_e.pdf}
+\caption{Robust control: joint tracking error $\tilde\q$ and its norm.}
+\end{figure}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{robust_ed.pdf}
+\caption{Robust control: velocity tracking error $\dot{\tilde\q}$.}
+\end{figure}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{robust_u.pdf}
+\caption{Robust control: norm of the robustifying term $\boldsymbol u$.}
+\label{fig:robu}
+\end{figure}
+
+\section{Task-Space Inverse Dynamics Control}
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{\diagTaskID}
+\caption{Task-space inverse dynamics control with integral action (\texttt{taskSpace\_dynamics.slx}).}
+\label{fig:dtask}
+\end{figure}
+\noindent The controller linearises and decouples the dynamics directly in the operational space. Using the model blocks \texttt{M} ($=B$) and \texttt{n} ($=C\dq+F\dq+\boldsymbol g$),
+\begin{equation}
+\boldsymbol\tau=B(\q)\boldsymbol y+\boldsymbol n(\q,\dq),\qquad \boldsymbol y=J^{-1}_{\text{DLS}}(\q)\left(\ddot\y_d+K_D\dot\e+K_P\e+K_I\!\int_0^t\!\e\,d\vartheta-\dot J\dq\right),
+\end{equation}
+with $\e=\y_d-\boldsymbol k(\q)$, $\dot\e=\dot\y_d-J\dq$, $K_P=25I_3$, $K_D=8I_3$, $K_I=10I_3$ and $k=0.05$ in the DLS inverse. Away from saturation and singularities the error dynamics are
+\begin{equation}
+\dddot{\e}+K_D\ddot\e+K_P\dot\e+K_I\e=\boldsymbol 0,
+\end{equation}
+whose characteristic polynomial $\lambda^3+8\lambda^2+25\lambda+10$ is Hurwitz ($8\cdot25>10$). The integral term guarantees zero steady-state error in the presence of constant disturbances such as an uncompensated payload.
+
+\subsection{Simulation Results}
+Because the controller works directly on the Cartesian error of \SI{1.38}{m}, the torques saturate for $5.7\%$ of the samples and joint~2 performs two complete revolutions during the transient ($q_2$ settles at $\SI{14.46}{rad}\approx\SI{1.89}{rad}+4\pi$, Fig.~\ref{fig:tsq}). After recovery the integral action drives the error to zero: $\|\e\|<\SI{1}{cm}$ at \SI{10.4}{s}, $<\SI{1}{mm}$ at \SI{15.5}{s} and $\|\e(20)\|=\SI{1.1e-4}{m}$, the smallest final Cartesian error among the dynamic controllers.
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{taskspace_qqd.pdf}
+\caption{Task-space inverse dynamics: joint positions and velocities.}
+\label{fig:tsq}
+\end{figure}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{taskspace_tau.pdf}
+\caption{Task-space inverse dynamics: control torques $\boldsymbol\tau(t)$.}
+\end{figure}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{taskspace_e.pdf}
+\caption{Task-space inverse dynamics: position error $\e$ and its norm.}
+\end{figure}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{taskspace_ed.pdf}
+\caption{Task-space inverse dynamics: velocity error $\dot\e$ and its norm.}
+\end{figure}
+
+% ==========================================================
+\chapter{Comparative Performance Analysis}
+This chapter compares the schemes on common metrics computed from the simulated signals: the settling time $t_{s}$ is the instant after which the Cartesian error norm remains below the given threshold, steady-state statistics are evaluated on $t\in[2,20]$\,s, and the control effort is $\int_0^{20}\|\boldsymbol\tau\|^2dt$. For the dynamic controllers the Cartesian error is evaluated with respect to the original reference $\y_d(t)$, so that the three schemes are compared on the same task.
+
+\begin{table}[H]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcccccc}
+\toprule
+Scheme & $\|\e(0)\|$ & $t_s^{1\,\text{cm}}$ & $t_s^{1\,\text{mm}}$ & $\max\|\e\|_{t\ge2}$ & RMS $\|\e\|_{t\ge2}$ & $\|\e(t_f)\|$\\
+ & [m] & [s] & [s] & [m] & [m] & [m]\\
+\midrule
+CLIK $J^{-1}$ & 1.382 & 0.49 & 0.72 & $5.4\times10^{-5}$ & $1.6\times10^{-5}$ & $1.9\times10^{-14}$\\
+CLIK $J^{T}$ (reg.) & 0.477 & 1.74 & 2.69 & $5.3\times10^{-3}$ & $1.4\times10^{-3}$ & $3.9\times10^{-6}$\\
+CLIK 2nd order & 1.382 & 0.96 & 1.50 & $1.3\times10^{-4}$ & $3.7\times10^{-5}$ & $1.4\times10^{-11}$\\
+CLIK $J^{\dagger}$ ($xy$) & 1.258 & 0.96 & 1.42 & $5.3\times10^{-5}$ & $1.6\times10^{-5}$ & $3.4\times10^{-13}$\\
+\midrule
+Adaptive & 1.382 & 11.34 & -- & $1.7\times10^{-1}$ & $2.6\times10^{-2}$ & $2.0\times10^{-3}$\\
+Robust & 1.382 & 17.59 & -- & $7.5\times10^{-2}$ & $2.9\times10^{-2}$ & $9.8\times10^{-3}$\\
+Task-space ID + I & 1.382 & 10.44 & 15.48 & $4.5\times10^{-1}$ & $1.2\times10^{-1}$ & $1.1\times10^{-4}$\\
+\bottomrule
+\end{tabular}
+\caption{Tracking performance (Cartesian error; ``--'' = threshold not reached within \SI{20}{s}).}
+\label{tab:cmp1}
+\end{table}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{lccccc}
+\toprule
+Controller & $\max|\dot q_i|$ & Saturated & $\int\|\boldsymbol\tau\|^2dt$ & $\int_{t\ge2}\|\boldsymbol\tau\|^2dt$ & RMS $\|\boldsymbol\tau\|_{t\ge2}$\\
+ & [rad/s] & [\%] & [N$^2$m$^2$s] & [N$^2$m$^2$s] & [N\,m]\\
+\midrule
+Adaptive & 12.4 & 3.2 & $7.38\times10^{4}$ & $3.46\times10^{3}$ & 13.9\\
+Robust & 11.8 & 3.8 & $7.85\times10^{4}$ & $2.50\times10^{3}$ & 11.8\\
+Task-space ID + I & 18.0 & 5.7 & $1.07\times10^{5}$ & $3.00\times10^{3}$ & 12.9\\
+\bottomrule
+\end{tabular}
+\caption{Control effort of the dynamic controllers.}
+\label{tab:cmp2}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{cmp_err.pdf}
+\caption{Cartesian error norm of (a) the kinematic inversion schemes and (b) the dynamic controllers.}
+\label{fig:cmp}
+\end{figure}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{cmp_bars.pdf}
+\caption{Steady-state tracking accuracy, torque level and saturation of the dynamic controllers.}
+\end{figure}
+
+\paragraph{Kinematic inversion.} The first-order inverse CLIK offers the fastest convergence, at the cost of the highest joint-velocity peak; the second-order scheme trades a slower, well-damped transient ($\zeta=0.71$) for smoother joint motion and is the natural reference generator for the dynamic controllers. The pseudo-inverse scheme achieves the same accuracy on the relaxed $xy$ task while exploiting the extra degree of freedom to improve dexterity. The transpose scheme is the gentlest and does not require inversion, but it is used here only for regulation, as it lacks the feed-forward term needed for exact tracking.
+
+\paragraph{Dynamic control.} All three controllers recover from a large initial error under torque saturation and track the ``N'' trajectory. The adaptive controller compensates the unknown parameters online and achieves a lower steady-state error than the robust one, whose boundary layer leaves a bounded residual of about \SI{1}{cm}; the robust law, however, has the smallest steady torque level and the lowest peak error after the transient. The task-space inverse dynamics controller with integral action shows the longest transient (it feeds back the full Cartesian error directly, with larger saturation and a $4\pi$ wind-up of joint~2), but it is the only one that drives the Cartesian error to the sub-millimetre range by the end of the simulation, confirming the effectiveness of the integral term.
+
+% ==========================================================
+\chapter{Conclusions}
+The project developed the complete modelling, planning and control chain of a 3-DOF anthropomorphic arm. The kinematic analysis identified the elbow and shoulder singularities and quantified dexterity through velocity and force ellipsoids. An original $C^2$ path through twelve waypoints, made of a line, an ``N''-shaped spline with two virtual knots and a semicircle, was designed and timed with a quintic law that guarantees continuous accelerations. Four CLIK schemes were implemented and compared, showing the trade-off between convergence speed and joint-velocity demand, and the redundancy introduced by relaxing the $z$ coordinate was used to increase manipulability through null-space motion. Finally, adaptive, robust and task-space inverse dynamics controllers were tested on the full dynamic model with torque limits: the adaptive law yields the best compromise between transient and steady-state accuracy, the robust law guarantees bounded errors with the lowest steady torques, and the integral action in the operational-space controller removes the steady-state error.
+
+Possible extensions include joint-limit avoidance in the null space, a smoother initialisation strategy (e.g. starting the robot on the trajectory, or a pre-positioning phase) to avoid torque saturation, the inclusion of friction in the regressor and an experimental tuning of $\Lambda$, $K_D$ and $K_\pi$ to reduce the adaptive transient.
+
+\begin{thebibliography}{9}
+\bibitem{for2025} Bruno Siciliano, Luigi Villani, Giuseppe Oriolo, and Alessandro De Luca. \emph{Foundations of Robotics}. Springer, 2025.
+\bibitem{siciliano2009} Bruno Siciliano, Lorenzo Sciavicco, Luigi Villani, and Giuseppe Oriolo. \emph{Robotics: Modelling, Planning and Control}. Springer, London, 2009.
+\end{thebibliography}
+
+\end{document}

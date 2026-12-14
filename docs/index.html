@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Anthropomorphic arm control lab</title>
+<meta name="claude:search" content="Interactive 3D simulator of a 3-DOF anthropomorphic robot arm replaying seven kinematic and dynamic control laws on an N-shaped Cartesian trajectory. Switch controllers, overlay them as ghost robots, scrub time and read synchronized telemetry of joint angles, tracking error and torques. Looks like a dark control-room console with a WebGL viewport and strip charts.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--panel:light-dark(#ffffff,#1f2327);--ink:light-dark(#0b0d0f,#eef1f3);--mut:light-dark(#4b5560,#9aa5ae);--line:light-dark(#b9c2c9,#30363c);--red:#e8251a;--view:#0e1114}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Inter Tight",Inter,sans-serif;line-height:1.05;margin:0}
+button,select,input{font:inherit;color:inherit}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{background:#0b0d0f;color:#fff;padding:18px clamp(16px,3vw,32px);display:flex;flex-wrap:wrap;gap:12px 28px;align-items:end;justify-content:space-between}
+header h1{font-size:clamp(26px,3.4vw,40px)}
+header p{margin:6px 0 0;color:#aab4bc;max-width:70ch;font-size:14px}
+header .tag{font-size:13px;color:#aab4bc}
+header .tag b{color:#fff;font-weight:600}
+</style>
+<header>
+  <div>
+    <h1>Anthropomorphic arm · control lab</h1>
+    <p>3-DOF arm (a₂ = a₃ = 0.5 m) replaying the Simulink models of the Foundations of Robotics project: four CLIK schemes and three dynamic controllers on the same “N” trajectory, T<sub>s</sub> = 1 ms, forward Euler.</p>
+  </div>
+  <div class="tag"><b>Salvatore Raiola</b> · Università di Napoli Federico II · A.Y. 2025–2026</div>
+</header>
+
+<style>
+main{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:14px;padding:14px clamp(12px,2.4vw,28px);max-width:1500px;margin:auto}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:6px}
+#viewWrap{position:relative;background:var(--view);border-radius:6px;overflow:hidden;min-height:420px;aspect-ratio:16/11}
+#view{position:absolute;inset:0;width:100%;height:100%;display:block}
+#hud{position:absolute;left:12px;top:10px;color:#e8edf1;font-size:13px;pointer-events:none;text-shadow:0 1px 2px #000}
+#hud .big{font:700 30px/1 "Inter Tight",sans-serif;display:block}
+#hud .err{font:600 18px/1.2 "Inter Tight",sans-serif}
+#legend3d{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:3px;font-size:12px;color:#dfe5ea;pointer-events:none}
+#legend3d span{display:flex;align-items:center;gap:6px}
+#legend3d i{width:18px;height:3px;display:inline-block;border-radius:2px}
+#loading{position:absolute;inset:0;display:grid;place-items:center;color:#cfd6dc;font-size:14px}
+.transport{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 12px;margin-top:10px}
+.transport button{min-height:44px;min-width:44px;border:1px solid var(--line);background:var(--panel);border-radius:5px;padding:0 14px;cursor:pointer;font-weight:600}
+.transport button.on,.transport #play{background:#0b0d0f;color:#fff;border-color:#0b0d0f}
+.transport input[type=range]{flex:1 1 220px;accent-color:var(--red);height:44px}
+.transport select{min-height:44px;border:1px solid var(--line);background:var(--panel);border-radius:5px;padding:0 8px;font-size:16px}
+#tlabel{font-variant-numeric:tabular-nums;font-weight:600;width:7.5em}
+:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+</style>
+<main>
+<section>
+  <div id="viewWrap"><canvas id="view" aria-label="3D view of the robot arm"></canvas>
+    <div id="loading">Loading simulation data…</div>
+    <div id="hud"><span class="big" id="hudName"></span><span id="hudLaw"></span><br><span class="err" id="hudErr"></span></div>
+    <div id="legend3d"></div>
+  </div>
+  <div class="card transport">
+    <button id="play" aria-label="Play or pause">▶ Play</button>
+    <button id="restart" aria-label="Restart">↺</button>
+    <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Time">
+    <span id="tlabel">t = 0.00 s</span>
+    <select id="speed" aria-label="Playback speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+    <button id="trail" class="on">Trail</button>
+    <button id="cam">Reset view</button>
+  </div>
+</section>
+
+<style>
+aside h2{font-size:20px;margin:2px 0 8px}
+.ctrls{display:grid;gap:6px}
+.ctrl{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:5px;background:var(--panel);cursor:pointer;text-align:left;min-height:44px;width:100%}
+.ctrl.active{border-color:var(--ink);box-shadow:inset 4px 0 0 var(--c)}
+.ctrl .sw{width:12px;height:12px;border-radius:50%;background:var(--c)}
+.ctrl .nm{font-weight:600}
+.ctrl .kd{font-size:12px;color:var(--mut)}
+.ctrl label{font-size:12px;color:var(--mut);display:flex;gap:5px;align-items:center;cursor:pointer;min-height:32px}
+.ctrl input{width:18px;height:18px;accent-color:var(--c)}
+.grp{font-size:13px;color:var(--mut);margin:10px 0 2px;font-weight:600}
+.panel{padding:12px 14px}
+#lawBox{margin-top:12px;font-size:13.5px}
+#lawBox code{display:block;background:light-dark(#eef1f3,#14171a);padding:8px 10px;border-radius:4px;margin-top:6px;font-size:13px;overflow-wrap:anywhere}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.kpi{border-top:2px solid var(--line);padding-top:4px}
+.kpi b{display:block;font:700 20px/1.1 "Inter Tight",sans-serif;font-variant-numeric:tabular-nums}
+.kpi span{font-size:12px;color:var(--mut)}
+</style>
+<aside class="card panel">
+  <h2>Controllers</h2>
+  <div style="font-size:13px;color:var(--mut)">Click a row to make it the active robot. Tick <em>ghost</em> to overlay others as translucent arms.</div>
+  <div id="ctrlList" class="ctrls"></div>
+  <div id="lawBox"></div>
+  <div class="kpis" id="kpis"></div>
+</aside>
+</main>
+
+<style>
+#tele{max-width:1500px;margin:auto;padding:0 clamp(12px,2.4vw,28px) 14px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+@media(max-width:800px){#tele{grid-template-columns:minmax(0,1fr)}}
+.chart{padding:10px 12px}
+.chart h3{margin:0 0 4px;font:600 15px/1.3 "Inter Tight",sans-serif;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.chart h3 small{font:400 12px Inter,sans-serif;color:var(--mut)}
+.chart canvas{width:100%;height:190px;display:block}
+</style>
+<section id="tele">
+  <div class="card chart"><h3>Joint positions q(t) <small>active controller · rad</small></h3><canvas id="cQ"></canvas></div>
+  <div class="card chart"><h3>Cartesian error ‖e(t)‖ <small>active + ghosts · m, log scale</small></h3><canvas id="cE"></canvas></div>
+  <div class="card chart"><h3>Joint velocities q̇(t) <small>active controller · rad/s</small></h3><canvas id="cV"></canvas></div>
+  <div class="card chart"><h3 id="tTitle">Control torques τ(t) <small>active controller · N m</small></h3><canvas id="cT"></canvas></div>
+</section>
+
+<style>
+#cmp{max-width:1500px;margin:auto;padding:0 clamp(12px,2.4vw,28px) 28px}
+#cmp h2{font-size:24px;margin:8px 0 10px}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{font-weight:600;color:var(--mut);font-size:13px}
+tr.best td{font-weight:600}
+.note{font-size:13px;color:var(--mut);margin-top:8px}
+footer{background:#0b0d0f;color:#aab4bc;padding:16px clamp(16px,3vw,32px);font-size:13px}
+footer a{color:#fff}
+</style>
+<section id="cmp">
+  <h2>Performance at a glance</h2>
+  <div class="card scroll"><table id="mtab"></table></div>
+  <p class="note">Settling time t<sub>s</sub>: instant after which ‖e‖ stays below the threshold. Steady-state statistics on t ∈ [2, 20] s. Dynamic controllers: Cartesian error w.r.t. the original reference y<sub>d</sub>(t); torques saturated at ±200 N m. Jᵀ runs as regulation to P12 for 5 s, J† tracks only x, y (z relaxed).</p>
+</section>
+<footer>Data regenerated from the project’s MATLAB/Simulink models (same equations, gains, q₀ = [1, 1, −1] rad). Rendering: three.js · charts drawn on canvas.</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+const COL={inv:'#3b82f6',transpose:'#06b6d4',acc:'#8b5cf6',pinv:'#ec4899',adaptive:'#f97316',robust:'#22c55e',taskspace:'#e8251a'};
+const JC=['#3b82f6','#f97316','#eab308'];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let D=null, active='adaptive', ghosts=new Set(['taskspace']), t=0, playing=false, speed=1, showTrail=true;
+
+// ---------- 3D ----------
+const canvas=document.getElementById('view');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+const scene=new THREE.Scene(); scene.background=new THREE.Color(0x0e1114);
+const camera=new THREE.PerspectiveCamera(40,1,0.01,50);
+const controls=new THREE.OrbitControls(camera,canvas); controls.enableDamping=true;
+function resetCam(){camera.position.set(1.9,1.35,1.75);controls.target.set(0.15,0.05,0.0);controls.update();}
+resetCam();
+scene.add(new THREE.HemisphereLight(0xdfe8ff,0x20262c,0.85));
+const sun=new THREE.DirectionalLight(0xffffff,0.9); sun.position.set(2,4,3); scene.add(sun);
+// world: robot frame z-up -> three y-up
+const world=new THREE.Group(); world.rotation.x=-Math.PI/2; scene.add(world);
+const grid=new THREE.GridHelper(2.4,24,0x3a434b,0x262d33); grid.rotation.x=Math.PI/2; grid.position.z=-0.62; world.add(grid);
+const axes=new THREE.AxesHelper(0.25); world.add(axes);
+const P=v=>new THREE.Vector3(v[0],v[1],v[2]);
+
+function cylBetween(r,color,opacity){
+  const m=new THREE.MeshStandardMaterial({color,metalness:0.25,roughness:0.5,transparent:opacity<1,opacity,depthWrite:opacity>=1});
+  const g=new THREE.CylinderGeometry(r,r,1,28); return new THREE.Mesh(g,m);
+}
+function place(mesh,a,b){const d=new THREE.Vector3().subVectors(b,a);const L=d.length();mesh.scale.set(1,L,1);mesh.position.copy(a).addScaledVector(d,0.5);mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.clone().normalize());}
+
+function makeRobot(color,opacity){
+  const g={group:new THREE.Group()};
+  const grey=opacity<1?color:0x9aa3ab, joint=opacity<1?color:new THREE.Color(color).getHex();
+  g.ped=cylBetween(0.07,opacity<1?color:0x5c656d,opacity); place(g.ped,P([0,0,-0.62]),P([0,0,-0.1]));
+  g.j1=cylBetween(0.1,joint,opacity); g.j2=cylBetween(0.085,joint,opacity); g.sh=cylBetween(0.1,joint,opacity);
+  g.l2=cylBetween(0.045,grey,opacity); g.l3=cylBetween(0.04,grey,opacity);
+  g.ee=new THREE.Mesh(new THREE.SphereGeometry(0.035,20,14),new THREE.MeshStandardMaterial({color:opacity<1?color:0xffffff,emissive:color,emissiveIntensity:0.35,transparent:opacity<1,opacity}));
+  for(const k of ['ped','j1','j2','sh','l2','l3','ee']) g.group.add(g[k]);
+  world.add(g.group); return g;
+}
+function fk(q){const[q1,q2,q3]=q,c1=Math.cos(q1),s1=Math.sin(q1),c2=Math.cos(q2),s2=Math.sin(q2),c23=Math.cos(q2+q3),s23=Math.sin(q2+q3),r=0.5*c2+0.5*c23;
+  return {p1:[0.5*c1*c2,0.5*s1*c2,0.5*s2],pe:[c1*r,s1*r,0.5*s2+0.5*s23],z1:[s1,-c1,0]};}
+function pose(R,q){const{p1,pe,z1}=fk(q);const o=P([0,0,0]),Z=P(z1);
+  place(R.j1,P([0,0,-0.12]),P([0,0,0.0])); place(R.sh,o.clone().addScaledVector(Z,-0.12),o.clone().addScaledVector(Z,0.12));
+  const e=P(p1); place(R.j2,e.clone().addScaledVector(Z,-0.1),e.clone().addScaledVector(Z,0.1));
+  place(R.l2,o,e); place(R.l3,e,P(pe)); R.ee.position.copy(P(pe)); return pe;}
+
+const robots={}; let refDot, trailLine, trailGeo;
+function line(points,color,opacity=1,dashed=false){const g=new THREE.BufferGeometry().setFromPoints(points.map(P));
+  const m=dashed?new THREE.LineDashedMaterial({color,dashSize:0.02,gapSize:0.015,transparent:true,opacity}):new THREE.LineBasicMaterial({color,transparent:opacity<1,opacity});
+  const l=new THREE.Line(g,m); if(dashed) l.computeLineDistances(); world.add(l); return l;}
+
+function build3D(){
+  line(D.traj,0xd5dbe0,0.85);
+  const wg=new THREE.SphereGeometry(0.012,10,8), wm=new THREE.MeshBasicMaterial({color:0xffffff});
+  D.way.forEach(w=>{const s=new THREE.Mesh(wg,wm);s.position.copy(P(w));world.add(s);});
+  refDot=new THREE.Mesh(new THREE.SphereGeometry(0.022,16,12),new THREE.MeshBasicMaterial({color:0xffffff,wireframe:true})); world.add(refDot);
+  trailGeo=new THREE.BufferGeometry(); trailGeo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(1001*3),3));
+  trailLine=new THREE.Line(trailGeo,new THREE.LineBasicMaterial({color:0xffffff})); world.add(trailLine);
+  for(const k in D.ctrl) robots[k]=null;
+}
+function syncRobots(){
+  for(const k in robots){const want=k===active?'solid':ghosts.has(k)?'ghost':null;
+    const R=robots[k]; if(R&&R.mode===want) continue;
+    if(R){world.remove(R.group);} robots[k]=null;
+    if(want){const r=makeRobot(new THREE.Color(COL[k]).getHex(),want==='solid'?1:0.28);r.mode=want;robots[k]=r;}}
+  trailLine.material.color.set(COL[active]);
+  document.getElementById('legend3d').innerHTML=[active,...[...ghosts].filter(g=>g!==active)].map(k=>`<span><i style="background:${COL[k]}"></i>${esc(D.ctrl[k].label)}${k===active?'':' (ghost)'}</span>`).join('')+'<span><i style="background:#d5dbe0"></i>Desired path</span>';
+}
+const idx=(c,tt)=>Math.min(Math.floor(tt/D.dt+1e-9),c.q.length-1);
+
+// ---------- charts ----------
+function setup(cv){const r=cv.getBoundingClientRect(),dpr=Math.min(devicePixelRatio,2);cv.width=r.width*dpr;cv.height=r.height*dpr;const x=cv.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);return{x,w:r.width,h:r.height};}
+const probe=document.createElement('i');probe.style.display='none';document.body.appendChild(probe);
+const css=v=>{probe.style.color=`var(${v})`;return getComputedStyle(probe).color;};
+function plot(cv,series,opt){
+  const{x,w,h}=setup(cv),L=44,R=8,T=6,B=22,pw=w-L-R,ph=h-T-B;
+  x.clearRect(0,0,w,h); x.font='11px Inter,sans-serif';
+  if(!series.length){x.fillStyle=css('--mut');x.fillText(opt.empty||'',L,h/2);return;}
+  let lo=Infinity,hi=-Infinity; for(const s of series) for(const v of s.y){if(!isFinite(v))continue; const u=opt.log?Math.log10(Math.max(v,1e-9)):v; if(u<lo)lo=u; if(u>hi)hi=u;}
+  if(opt.log){lo=Math.max(Math.floor(lo),-9);hi=Math.ceil(hi);} else {const pad=(hi-lo)*0.06||1;lo-=pad;hi+=pad;}
+  const X=tt=>L+tt/20*pw, Y=v=>T+ph-((opt.log?Math.log10(Math.max(v,1e-9)):v)-lo)/(hi-lo)*ph;
+  x.strokeStyle=css('--line');x.fillStyle=css('--mut');x.lineWidth=1;
+  const ticks=opt.log?Array.from({length:hi-lo+1},(_,i)=>lo+i).filter((v,i,a)=>a.length<7||i%2===0):Array.from({length:5},(_,i)=>lo+(hi-lo)*i/4);
+  for(const v of ticks){const yy=opt.log?T+ph-(v-lo)/(hi-lo)*ph:Y(v);x.beginPath();x.moveTo(L,yy);x.lineTo(L+pw,yy);x.stroke();x.fillText(opt.log?'1e'+v:(Math.abs(v)>=100?v.toFixed(0):v.toFixed(1)),2,yy+4);}
+  for(let s=0;s<=20;s+=5){x.fillText(s+' s',Math.min(X(s)-8,w-30),h-6);}
+  for(const s of series){x.strokeStyle=s.c;x.globalAlpha=s.a??1;x.lineWidth=s.lw||1.5;x.beginPath();
+    s.y.forEach((v,i)=>{const xx=X(i*D.dt),yy=Y(v);i?x.lineTo(xx,yy):x.moveTo(xx,yy);});x.stroke();x.globalAlpha=1;}
+  // cursor
+  x.strokeStyle=css('--ink');x.lineWidth=1;x.setLineDash([3,3]);x.beginPath();x.moveTo(X(t),T);x.lineTo(X(t),T+ph);x.stroke();x.setLineDash([]);
+  if(opt.keys){let xx=L+6;opt.keys.forEach((k,i)=>{x.fillStyle=k[1];x.fillRect(xx,T+4,10,3);x.fillStyle=css('--ink');x.fillText(k[0],xx+13,T+9);xx+=x.measureText(k[0]).width+28;});}
+}
+const col=(a,j)=>a.map(r=>r[j]);
+const norm=a=>a.map(r=>Math.hypot(r[0],r[1],r[2]));
+let normCache={};
+function drawCharts(){
+  const c=D.ctrl[active];
+  plot(cQ,[0,1,2].map(j=>({y:col(c.q,j),c:JC[j]})),{keys:[['q₁',JC[0]],['q₂',JC[1]],['q₃',JC[2]]]});
+  plot(cV,[0,1,2].map(j=>({y:col(c.qd,j),c:JC[j]})),{keys:[['q̇₁',JC[0]],['q̇₂',JC[1]],['q̇₃',JC[2]]]});
+  const ks=[active,...[...ghosts].filter(g=>g!==active)];
+  plot(cE,ks.map(k=>({y:normCache[k]||(normCache[k]=norm(D.ctrl[k].e)),c:COL[k],a:k===active?1:0.6,lw:k===active?2:1.3})),{log:true,keys:ks.map(k=>[D.ctrl[k].label,COL[k]])});
+  if(c.tau){tTitle.innerHTML='Control torques τ(t) <small>active controller · N m</small>';plot(cT,[0,1,2].map(j=>({y:col(c.tau,j),c:JC[j]})),{keys:[['τ₁',JC[0]],['τ₂',JC[1]],['τ₃',JC[2]]]});}
+  else if(c.w){tTitle.innerHTML='Dexterity index G(q) = √det(JJᵀ) <small>null-space optimisation</small>';plot(cT,[{y:c.w,c:COL.pinv,lw:2}],{});}
+  else{tTitle.innerHTML='Control torques τ(t) <small>kinematic scheme</small>';plot(cT,[],{empty:'Kinematic scheme: no joint torques (pick a dynamic controller).'});}
+}
+const cQ=document.getElementById('cQ'),cV=document.getElementById('cV'),cE=document.getElementById('cE'),cT=document.getElementById('cT'),tTitle=document.getElementById('tTitle');
+
+// ---------- UI ----------
+const fmt=(v,u='')=>v==null||!isFinite(v)?'—':(Math.abs(v)<1e-2&&v!==0?v.toExponential(1):v.toFixed(v<10?3:1))+u;
+function buildUI(){
+  const groups=[['kin','Kinematic inversion (CLIK)'],['dyn','Dynamic control (with robot dynamics)']];
+  ctrlList.innerHTML=groups.map(([g,gl])=>`<div class="grp">${gl}</div>`+Object.entries(D.ctrl).filter(([,c])=>c.kind===g).map(([k,c])=>
+   `<div class="ctrl" role="button" tabindex="0" data-k="${k}" style="--c:${COL[k]}"><span class="sw"></span><span><span class="nm">${esc(c.label)}</span><br><span class="kd">final ‖e‖ ${fmt(c.m.e_final,' m')}</span></span><label><input type="checkbox" data-g="${k}">ghost</label></div>`).join('')).join('');
+  ctrlList.querySelectorAll('.ctrl').forEach(el=>{
+    el.addEventListener('click',ev=>{if(ev.target.closest('label'))return;setActive(el.dataset.k);});
+    el.addEventListener('keydown',ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();setActive(el.dataset.k);}});});
+  ctrlList.querySelectorAll('input[data-g]').forEach(cb=>{cb.checked=ghosts.has(cb.dataset.g);cb.addEventListener('change',()=>{cb.checked?ghosts.add(cb.dataset.g):ghosts.delete(cb.dataset.g);syncRobots();drawCharts();});});
+  const rows=Object.entries(D.ctrl).map(([k,c])=>{const m=c.m;return `<tr><td><span style="color:${COL[k]}">●</span> ${esc(c.label)}</td><td>${fmt(m.e0)}</td><td>${fmt(m.ts_1cm)}</td><td>${fmt(m.ts_1mm)}</td><td>${fmt(m.e_rms_ss)}</td><td>${fmt(m.e_final)}</td><td>${fmt(m.qd_peak)}</td><td>${m.sat_pct!=null?m.sat_pct.toFixed(1):'—'}</td><td>${m.effort!=null?(m.effort/1e3).toFixed(1):'—'}</td></tr>`;}).join('');
+  mtab.innerHTML=`<thead><tr><th>Scheme</th><th>‖e(0)‖ [m]</th><th>t<sub>s</sub> 1 cm [s]</th><th>t<sub>s</sub> 1 mm [s]</th><th>RMS ‖e‖ [m]</th><th>final ‖e‖ [m]</th><th>max |q̇| [rad/s]</th><th>sat. [%]</th><th>∫‖τ‖² [10³]</th></tr></thead><tbody>${rows}</tbody>`;
+}
+function setActive(k){active=k;ghosts.delete(k);ctrlList.querySelectorAll('.ctrl').forEach(el=>el.classList.toggle('active',el.dataset.k===k));
+  ctrlList.querySelectorAll('input[data-g]').forEach(cb=>cb.checked=ghosts.has(cb.dataset.g));
+  const c=D.ctrl[k],m=c.m;
+  lawBox.innerHTML=`<b>${esc(c.label)}</b><code>${esc(c.law)}</code>`;
+  kpis.innerHTML=[[fmt(m.ts_1cm,' s'),'settling to 1 cm'],[fmt(m.e_rms_ss,' m'),'RMS ‖e‖, t ≥ 2 s'],[c.tau?m.sat_pct.toFixed(1)+' %':fmt(m.qd_peak),c.tau?'torque saturated':'max |q̇| rad/s']].map(([v,l])=>`<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join('');
+  hudName.textContent=c.label; hudLaw.textContent=c.kind==='kin'?'kinematic inversion':'dynamic control';
+  syncRobots(); drawCharts(); update(true);}
+
+function update(full){ if(!D) return;
+  scrub.value=Math.round(t/20*1000); tlabel.textContent='t = '+t.toFixed(2)+' s';
+  for(const k in robots){const R=robots[k]; if(!R) continue; const c=D.ctrl[k]; pose(R,c.q[idx(c,t)]);}
+  const c=D.ctrl[active],i=idx(c,t);
+  const ydi=active==='transpose'?D.P12:D.yd[Math.min(Math.floor(t/D.dt),D.yd.length-1)];
+  refDot.position.copy(P(ydi));
+  const e=c.e[i]; hudErr.textContent='‖e‖ = '+fmt(Math.hypot(e[0],e[1],e[2]),' m');
+  const arr=trailGeo.attributes.position.array; let n=0;
+  if(showTrail){for(let j=0;j<=i;j++){const p=fk(c.q[j]).pe;arr[n*3]=p[0];arr[n*3+1]=p[1];arr[n*3+2]=p[2];n++;}}
+  trailGeo.setDrawRange(0,n); trailGeo.attributes.position.needsUpdate=true;
+  if(!full) drawCharts(); else drawCharts();
+}
+function resize(){const r=canvas.parentElement.getBoundingClientRect();renderer.setSize(r.width,r.height,false);camera.aspect=r.width/r.height;camera.updateProjectionMatrix();}
+new ResizeObserver(()=>{resize();if(D)drawCharts();}).observe(canvas.parentElement);
+let last=performance.now(), chartClock=0;
+function loop(now){const dtw=Math.min((now-last)/1000,0.1);last=now;
+  if(playing&&D){t+=dtw*speed; if(t>=20){t=20;playing=false;play.textContent='▶ Play';} chartClock+=dtw;
+    if(chartClock>0.08){chartClock=0;update();} else {for(const k in robots){const R=robots[k];if(R){const c=D.ctrl[k];pose(R,c.q[idx(c,t)]);}}}}
+  controls.update(); renderer.render(scene,camera); requestAnimationFrame(loop);}
+play.onclick=()=>{if(t>=20)t=0;playing=!playing;play.textContent=playing?'❚❚ Pause':'▶ Play';};
+restart.onclick=()=>{t=0;update();};
+scrub.oninput=()=>{t=scrub.value/1000*20;update();};
+speed.onchange=()=>{speed=+speed.value;};
+trail.onclick=()=>{showTrail=!showTrail;trail.classList.toggle('on',showTrail);update();};
+cam.onclick=resetCam;
+addEventListener('keydown',e=>{if(e.target.matches('input,select'))return;if(e.code==='Space'){e.preventDefault();play.click();}});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>D&&drawCharts());
+new MutationObserver(()=>D&&drawCharts()).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+
+fetch('data.json').then(r=>r.json()).then(j=>{D=j;loading.remove();build3D();buildUI();resize();setActive(active);})
+ .catch(err=>{loading.textContent='Could not load data.json: '+err.message;});
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
