@@ -1,6 +1,6 @@
 <div align="center">
 
-# 3-DOF Anthropomorphic Arm — Kinematics, Planning & Nonlinear Control
+# 3-DOF Anthropomorphic Arm — Kinematics, Planning & Control
 
 **MATLAB / Simulink** modelling, trajectory planning, closed-loop inverse kinematics and dynamic control of an anthropomorphic manipulator.
 
