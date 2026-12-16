@@ -194,15 +194,6 @@ python tools/sim.py data/ && python tools/metrics.py && python tools/figs.py
 
 **Report**: `cd report && latexmk -pdf Raiola_FoRProject.tex`
 
-## Deploy the web app on GitHub Pages
-
-1. Commit the `docs/` folder (it already contains `index.html` and `data.json`).
-2. *Settings → Pages → Build and deployment → Source: Deploy from a branch*, branch `main`, folder **`/docs`**.
-3. After the first build the app is served at `https://<user>.github.io/<repo>/`; update the badge links above if the repository name differs.
-
-> [!IMPORTANT]
-> `index.html` loads `data.json` with `fetch()`, so open it through a web server (GitHub Pages, or `python -m http.server` inside `docs/`), not by double-clicking the file.
-
 ---
 
 <div align="center">
